@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The embed placeholder's "Visa …" button is 16px on a phone (`max-sm:text-base`), like the
+  banner's buttons; it was `btn-sm`'s 12px, under the 16px a phone needs and flagged in Vision
+  Media's pre-QA check. From `sm` up it keeps its small size. An e2e test pins both.
+
 ## 1.3.0
 
 - New: a `youtube` service (category `external`, vendor Google Ireland Ltd).
