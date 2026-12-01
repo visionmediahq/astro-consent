@@ -515,6 +515,19 @@ test.describe('phone text size', () => {
     })
   }
 
+  // #146: the footer's privacy links were text-xs (12px) at every width.
+  test('on a phone the privacy links are 16px, and 12px from sm up', async ({ page, context }) => {
+    await stub(context)
+    const sizes = async () =>
+      page.locator('[data-privacy-links]').evaluate((el) =>
+        [...el.querySelectorAll('button, a')].map((e) => parseFloat(getComputedStyle(e).fontSize)))
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/')
+    expect(await sizes()).toEqual([16, 16])
+    await page.setViewportSize({ width: 1280, height: 800 })
+    expect(await sizes()).toEqual([12, 12])
+  })
+
   test('on a phone the consent banner stays under 340px tall', async ({ page, context }) => {
     await stub(context)
     await page.setViewportSize({ width: 390, height: 844 })

@@ -58,26 +58,41 @@ test('the placeholder is not clipped at 320 px wide', async ({ page, context }) 
   }
 })
 
-// The placeholder's button was btn-sm (12px) on a phone, under the 16px the banner already keeps there.
-test('on a phone the placeholder text, button, box label and link are at least 16px', async ({ page, context }) => {
-  await stub(context)
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/karta')
-  await action(page, 'none').click()
-  const sizes = await withHref(page).locator('[data-placeholder]').evaluate((el) =>
-    [...el.querySelectorAll('p, button, label, a')]
-      .filter((e) => (e as HTMLElement).offsetParent !== null && (e.textContent ?? '').trim())
-      .map((e) => [e.tagName, parseFloat(getComputedStyle(e).fontSize)] as const))
-  expect(sizes.map(([tag]) => tag)).toEqual(expect.arrayContaining(['P', 'BUTTON', 'LABEL', 'A']))
-  for (const [tag, size] of sizes) expect(size, tag).toBeGreaterThanOrEqual(16)
-})
+// #146: the placeholder's button was btn-sm (12px text, 32px tall) on a phone, under the 16px text
+// and 44px touch target a phone needs. Checked on a map, a widget and a poster placeholder.
+const PLACEHOLDERS = [
+  ['/karta', 'with-href'],
+  ['/flode', 'flode-a'],
+  ['/video', 'video-watch'],
+] as const
 
-test('from sm up the placeholder button keeps its small size', async ({ page, context }) => {
+for (const [url, id] of PLACEHOLDERS) {
+  test(`on a phone the ${id} placeholder's text is at least 16px and its button full width and 44px tall`, async ({ page, context }) => {
+    await stub(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(url)
+    await action(page, 'none').click()
+    const placeholder = page.locator(`#${id} [data-placeholder]`)
+    const sizes = await placeholder.evaluate((el) =>
+      [...el.querySelectorAll('p, button, label, a')]
+        .filter((e) => (e as HTMLElement).offsetParent !== null && (e.textContent ?? '').trim())
+        .map((e) => [e.tagName, parseFloat(getComputedStyle(e).fontSize)] as const))
+    expect(sizes.map(([tag]) => tag)).toEqual(expect.arrayContaining(['BUTTON', 'LABEL']))
+    for (const [tag, size] of sizes) expect(size, tag).toBeGreaterThanOrEqual(16)
+    const button = (await show(page, id).boundingBox())!
+    const box = (await placeholder.boundingBox())!
+    expect(button.height).toBeGreaterThanOrEqual(44)
+    expect(Math.round(button.width)).toBe(Math.round(box.width - 32))
+  })
+}
+
+test('from sm up the placeholder button keeps btn-sm: 12px text, 32px tall', async ({ page, context }) => {
   await stub(context)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/karta')
   const size = await show(page, 'with-href').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
-  expect(size).toBeLessThan(16)
+  expect(size).toBe(12)
+  expect((await show(page, 'with-href').boundingBox())!.height).toBe(32)
 })
 
 test('Visa without the box loads only that embed, stores nothing, and the map is gone after reload', async ({ page, context }) => {
