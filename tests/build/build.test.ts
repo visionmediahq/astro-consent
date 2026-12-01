@@ -50,7 +50,7 @@ describe('integration', () => {
     const config = JSON.parse(build.html('cfg/index.html').querySelector('#cfg')!.text)
     expect(config.consentVersion).toMatch(/^2:[0-9a-f]{6}$/)
     expect(config.site).toBe('demo.test')
-    expect(config.services).toEqual(['google-maps', 'google-analytics', 'google-calendar', 'elfsight', 'youtube'])
+    expect(config.services).toEqual(['google-maps', 'google-analytics', 'google-calendar', 'elfsight', 'youtube', 'facebook-page'])
     expect(config.categories).toEqual(['necessary', 'external', 'statistics'])
   })
 
@@ -334,6 +334,69 @@ test('ConsentEmbed youtube: a nocookie player with its allow list, Shorts portra
   expect(build.output).toMatch(/yt.*youtube.*nothing to embed/s)
 })
 
+// A Facebook Page feed is gated like any embed: the scan refuses it on a site that does not list it,
+// while a plain link to the page (a footer's) is no embed and the scan leaves it alone.
+test('a facebook-page embed on a site whose privacy.json lacks it fails the build with the scan message', TIMEOUT, () => {
+  const privacy = JSON.parse(readFileSync(join(DEMO_DIR, 'privacy.consent.json'), 'utf8')) as { services: string[] }
+  const build = buildDemo('consent', (dir) =>
+    writePrivacy(dir, { ...privacy, services: privacy.services.filter((slug) => slug !== 'facebook-page') }),
+  )
+  expect(build.code).not.toBe(0)
+  expect(build.output).toMatch(/facebook\.astro/)
+  expect(build.output).toMatch(/facebook-page/)
+  expect(build.output).toMatch(/privacy\.json/)
+})
+
+test('a plain link to a Facebook page needs no service and renders as a link, with no plugin request', TIMEOUT, () => {
+  const build = buildDemo('notice', (dir) =>
+    writeFileSync(
+      join(dir, 'src/pages/fb-lank.astro'),
+      page(['export const prerender = true'], '<a id="fb" href="https://www.facebook.com/Stromstadsbadanstalt/">Facebook</a>'),
+    ),
+  )
+  expect(build.code).toBe(0)
+  const html = build.html('fb-lank/index.html')
+  expect(html.querySelector('#fb')!.getAttribute('href')).toBe('https://www.facebook.com/Stromstadsbadanstalt/')
+  expect(html.querySelector('iframe, template')).toBeNull()
+})
+
+test('ConsentEmbed facebook-page: the plugin iframe in the payload only, a 500 px box, a link to the page, no page is a message', TIMEOUT, () => {
+  const build = buildDemo('consent', (dir) =>
+    writeFileSync(
+      join(dir, 'src/pages/fb.astro'),
+      page(
+        ['export const prerender = true', "const fromCms = 'https://www.facebook.com/groups/123'"],
+        [
+          '<ConsentEmbed id="page" service="facebook-page" src="https://www.facebook.com/Stromstadsbadanstalt/" title="Flödet" />',
+          '<ConsentEmbed id="other" service="facebook-page" src="https://example.com/Stromstadsbadanstalt/" title="Annan" />',
+          '<ConsentEmbed id="group" service="facebook-page" src={fromCms} title="Gruppen" />',
+        ].join('\n'),
+      ),
+    ),
+  )
+  expect(build.code).toBe(0)
+  const html = build.html('fb/index.html')
+  const iframe = parse(html.querySelector('#page template[data-payload]')!.innerHTML).querySelector('iframe')!
+  expect(iframe.getAttribute('src')).toBe(
+    'https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2FStromstadsbadanstalt%2F&tabs=timeline&width=500&height=600&small_header=true&adapt_container_width=true&hide_cover=false&show_facepile=false',
+  )
+  expect(iframe.getAttribute('allow')).toBe('clipboard-write; encrypted-media; picture-in-picture; web-share')
+  expect(html.querySelector('#page a[data-open]')!.getAttribute('href')).toBe('https://www.facebook.com/Stromstadsbadanstalt/')
+  expect(html.querySelector('#page')!.getAttribute('style')).toBe('aspect-ratio: 500 / 600; max-width: 500px')
+  expect(html.querySelector('#page')!.hasAttribute('data-autoplay')).toBe(false)
+  // Nothing outside the inert template names Facebook's plugin: no iframe, no preconnect.
+  expect(html.querySelectorAll('iframe').filter((el) => el.parentNode?.rawTagName !== 'template')).toHaveLength(0)
+  expect(html.querySelector('link[href*="facebook"]')).toBeNull()
+  for (const id of ['other', 'group']) {
+    const unavailable = html.querySelector(`#${id}`)!
+    expect(unavailable.hasAttribute('data-consent-embed')).toBe(false)
+    expect(unavailable.querySelector('template, iframe, [data-load], [data-open], [data-remember]')).toBeNull()
+  }
+  expect(html.querySelector('#group')!.textContent).toContain('Gruppen kan inte visas.')
+  expect(build.output).toMatch(/fb.*facebook-page.*nothing to embed/s)
+  expect(build.output).toMatch(/fb.*facebook-page.*example\.com.*not facebook-page's/s)
+})
+
 // #172: a poster is requested before consent, so one on a registry host fails the render, and with
 // it the build of a prerendered page, naming the page and the host.
 test('a poster on i.ytimg.com fails the build, naming the page and the host', TIMEOUT, () => {
@@ -393,10 +456,12 @@ describe('ConsentWidget', () => {
   test('build fails on a widget whose service is not in privacy.json', TIMEOUT, () => {
     const build = buildDemo('consent', (dir) => {
       writePrivacy(dir, { services: ['google-maps'] })
-      // The demo's own /flode, /nastlad, /karta-efter-widget and the video pages use other services too; leave bad.astro the only offender.
+      // The demo's own /flode, /nastlad, /karta-efter-widget and the video and Facebook pages use other services too; leave bad.astro the only offender.
       rmSync(join(dir, 'src/pages/flode.astro'))
       rmSync(join(dir, 'src/pages/video.astro'))
       rmSync(join(dir, 'src/pages/en/video.astro'))
+      rmSync(join(dir, 'src/pages/facebook.astro'))
+      rmSync(join(dir, 'src/pages/en/facebook.astro'))
       rmSync(join(dir, 'src/pages/nastlad.astro'))
       rmSync(join(dir, 'src/pages/karta-efter-widget.astro'))
       writeFileSync(join(dir, 'src/pages/bad.astro'), widgetPage(widget('')))

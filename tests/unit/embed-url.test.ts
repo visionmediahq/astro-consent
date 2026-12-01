@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { embedFor, withAutoplay } from '../../src/embed-url'
+import { acceptsSrc, embedFor, withAutoplay } from '../../src/embed-url'
 import { srcMatchesService } from '../../src/services'
 
 const mapsHref = (src: string) => embedFor('google-maps', src)!.href
@@ -289,6 +289,88 @@ describe('embedFor youtube', () => {
 // #171: the runtime adds an embed's autoplay parameters to the player URL when the visitor clicked
 // "Visa". It resolves the src against the page and replaces keys already there, leaving the rest of
 // the query exactly as written.
+describe('embedFor facebook-page', () => {
+  const PAGE = 'https://www.facebook.com/Stromstadsbadanstalt/'
+  const PLUGIN =
+    'https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2FStromstadsbadanstalt%2F&tabs=timeline&width=500&height=600&small_header=true&adapt_container_width=true&hide_cover=false&show_facepile=false'
+  const fb = (src: string) => embedFor('facebook-page', src)
+
+  test('a page address of any form gives the plugin URL, a link to the page, and the 500 / 600 box', () => {
+    for (const src of [
+      PAGE,
+      'https://www.facebook.com/Stromstadsbadanstalt',
+      'https://facebook.com/Stromstadsbadanstalt/',
+      'https://m.facebook.com/Stromstadsbadanstalt/?ref=page_internal',
+      'http://www.facebook.com/Stromstadsbadanstalt',
+      '//www.facebook.com/Stromstadsbadanstalt/',
+      '  https://www.facebook.com/Stromstadsbadanstalt/  ',
+    ]) {
+      expect(fb(src), src).toEqual({
+        src: PLUGIN,
+        href: PAGE,
+        allow: 'clipboard-write; encrypted-media; picture-in-picture; web-share',
+        aspect: '500 / 600',
+        maxWidth: '500px',
+      })
+      expect(srcMatchesService(fb(src)!.src, 'facebook-page')).toBe(true)
+      expect(acceptsSrc('facebook-page', src), src).toBe(true)
+    }
+  })
+
+  test('numeric-id pages and /pages/<name>/<id> are pages too', () => {
+    expect(fb('https://www.facebook.com/profile.php?id=100012345678901&sk=about')!.href).toBe('https://www.facebook.com/profile.php?id=100012345678901')
+    expect(fb('https://www.facebook.com/pages/Badet/123456789')!.href).toBe('https://www.facebook.com/pages/Badet/123456789')
+    expect(new URL(fb('https://www.facebook.com/profile.php?id=1000')!.src).searchParams.get('href')).toBe('https://www.facebook.com/profile.php?id=1000')
+  })
+
+  test('a ready plugin URL keeps its own settings, links to its page, and sizes the box from them', () => {
+    const src = 'https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fdemobadet%2F&tabs=events&width=340&height=400'
+    const embed = fb(src)!
+    expect(embed.src).toBe(src)
+    expect(embed.href).toBe('https://www.facebook.com/demobadet/')
+    expect(embed.aspect).toBe('340 / 400')
+    expect(embed.maxWidth).toBe('340px')
+    expect(fb(PLUGIN)!.src).toBe(PLUGIN)
+    // Meta's embed code goes up to 500 wide, never wider.
+    expect(fb(`${PLUGIN.replace('width=500', 'width=900')}`)!.maxWidth).toBe('500px')
+    expect(fb('https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fdemo%2F')!.aspect).toBe('500 / 600')
+  })
+
+  test('anything that is not a Facebook Page gives no embed', () => {
+    for (const src of [
+      'https://www.facebook.com/',
+      'https://www.facebook.com/Stromstadsbadanstalt/posts/12345',
+      'https://www.facebook.com/groups/123',
+      'https://www.facebook.com/events/123',
+      'https://www.facebook.com/sharer/sharer.php?u=x',
+      'https://www.facebook.com/tr?id=1&ev=PageView',
+      'https://www.facebook.com/plugins/',
+      'https://www.facebook.com/plugins/like.php?href=x',
+      'https://www.facebook.com/plugins/page.php',
+      'https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fevil.io%2Fdemo%2F',
+      'https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fgroups%2F1%2F',
+      'https://www.facebook.com/profile.php',
+      'https://www.facebook.com/profile.php?id=abc',
+      'https://evil.io/Stromstadsbadanstalt/',
+      'https://facebook.com.evil.io/Stromstadsbadanstalt/',
+      'https://notfacebook.com/Stromstadsbadanstalt/',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      'javascript:alert(1)',
+      'not a url',
+      '',
+    ]) {
+      expect(fb(src), src).toBeNull()
+    }
+  })
+
+  test('acceptsSrc lets a Facebook address in for facebook-page only, and keeps the host check for the rest', () => {
+    expect(acceptsSrc('google-maps', PAGE)).toBe(false)
+    expect(acceptsSrc('youtube', PAGE)).toBe(false)
+    expect(acceptsSrc('facebook-page', 'https://evil.io/x/')).toBe(false)
+    expect(acceptsSrc('google-maps', 'https://www.google.com/maps/embed?pb=1')).toBe(true)
+  })
+})
+
 describe('withAutoplay', () => {
   const PAGE = 'https://site.test/video'
 
