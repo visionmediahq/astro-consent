@@ -3,7 +3,7 @@ import type { Lang } from './text/lang'
 export const CATEGORIES = ['necessary', 'external', 'statistics', 'marketing'] as const
 
 export type Category = (typeof CATEGORIES)[number]
-export type ServiceSlug = 'google-maps' | 'google-calendar' | 'google-analytics' | 'google-ads' | 'meta-pixel' | 'elfsight' | 'youtube'
+export type ServiceSlug = 'google-maps' | 'google-calendar' | 'google-analytics' | 'google-ads' | 'meta-pixel' | 'elfsight' | 'youtube' | 'facebook-page'
 export type Target = Category | ServiceSlug
 
 export interface Service {
@@ -78,6 +78,16 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     match: ['youtube.com', 'youtube-nocookie.com', 'youtu.be', 'ytimg.com', 'googlevideo.com'],
     description_sv: 'Videor från YouTube.',
     description_en: 'Videos from YouTube.',
+  },
+  'facebook-page': {
+    name: 'Facebook',
+    vendor: 'Meta Platforms Ireland Ltd',
+    category: 'external',
+    // The Page Plugin iframe only. The bare facebook.com host is deliberately not here: sites link to
+    // their Facebook page, and a link is no request. connect.facebook.net and facebook.com/tr are meta-pixel's.
+    match: ['facebook.com/plugins/'],
+    description_sv: 'Flöden från Facebooksidor.',
+    description_en: 'Feeds from Facebook Pages.',
   },
 }
 

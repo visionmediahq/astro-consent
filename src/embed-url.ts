@@ -1,4 +1,4 @@
-import type { ServiceSlug } from './services'
+import { srcMatchesService, type ServiceSlug } from './services'
 
 const MAPS = 'https://www.google.com/maps'
 
@@ -140,6 +140,89 @@ function youtube(src: string): Embed | null {
   }
 }
 
+const FACEBOOK = 'https://www.facebook.com'
+const FACEBOOK_ALLOW = 'clipboard-write; encrypted-media; picture-in-picture; web-share'
+/** The Page Plugin is at most 500 px wide; the box follows its default 500 x 600. */
+const FACEBOOK_WIDTH = 500
+const FACEBOOK_HEIGHT = 600
+/** First path segments of facebook.com that are not a page's name. */
+const FACEBOOK_RESERVED = new Set([
+  'plugins', 'tr', 'sharer', 'sharer.php', 'share', 'dialog', 'login', 'login.php', 'groups', 'events', 'watch',
+  'marketplace', 'photo', 'photo.php', 'permalink.php', 'story.php', 'video', 'videos', 'reel', 'hashtag', 'gaming',
+  'help', 'policies', 'privacy', 'business', 'ads', 'friends', 'stories', 'public', 'search', 'l.php', 'home.php',
+])
+const FACEBOOK_NAME = /^[A-Za-z0-9._-]+$/
+
+function facebookUrl(src: string): URL | null {
+  let url: URL
+  try {
+    const trimmed = src.trim()
+    url = new URL(trimmed.startsWith('//') ? `https:${trimmed}` : trimmed)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+  return isHost(url.hostname.toLowerCase().replace(/\.$/, ''), 'facebook.com') ? url : null
+}
+
+/** The canonical URL of a Facebook Page from its address: `/<name>/`, `/pages/<name>/<id>` or `/profile.php?id=<id>`. Null for anything else (a post, a group, a share link). */
+function facebookPageUrl(url: URL): string | null {
+  const segments = url.pathname.split('/').filter(Boolean)
+  const id = url.searchParams.get('id')
+  if (segments.length === 1 && segments[0]!.toLowerCase() === 'profile.php') return id && /^\d+$/.test(id) ? `${FACEBOOK}/profile.php?id=${id}` : null
+  if (segments.length === 3 && segments[0]!.toLowerCase() === 'pages' && FACEBOOK_NAME.test(segments[1]!) && /^\d+$/.test(segments[2]!)) {
+    return `${FACEBOOK}/pages/${segments[1]}/${segments[2]}`
+  }
+  const [name] = segments
+  if (segments.length !== 1 || !name || !FACEBOOK_NAME.test(name) || FACEBOOK_RESERVED.has(name.toLowerCase())) return null
+  return `${FACEBOOK}/${name}/`
+}
+
+/**
+ * A Facebook Page's public timeline (Meta's Page Plugin). `src` is either a ready plugin URL
+ * (`/plugins/page.php?href=…`, whose own query is kept, so a site can ask for `tabs=events`) or the
+ * page's address, from which the plugin URL is built. In both the page (`href`) must be a Facebook
+ * Page address. The open link goes to the page itself. Null for another host or a URL that is no page.
+ */
+function facebookPage(src: string): Embed | null {
+  const url = facebookUrl(src)
+  if (!url) return null
+  const own = /^\/plugins\/page\.php\/?$/i.test(url.pathname)
+  const page = facebookPageUrl(own ? (facebookUrl(url.searchParams.get('href') ?? '') ?? url) : url)
+  if (!page) return null
+  const plugin = new URL(`${FACEBOOK}/plugins/page.php`)
+  if (own) {
+    plugin.search = url.search
+    plugin.searchParams.set('href', page)
+  } else {
+    plugin.searchParams.set('href', page)
+    for (const [key, value] of Object.entries({
+      tabs: 'timeline',
+      width: String(FACEBOOK_WIDTH),
+      height: String(FACEBOOK_HEIGHT),
+      small_header: 'true',
+      adapt_container_width: 'true',
+      hide_cover: 'false',
+      show_facepile: 'false',
+    })) plugin.searchParams.set(key, value)
+  }
+  const size = (name: string) => {
+    const value = plugin.searchParams.get(name)
+    return value && /^\d{2,4}$/.test(value) ? Number(value) : null
+  }
+  const width = Math.min(size('width') ?? FACEBOOK_WIDTH, FACEBOOK_WIDTH)
+  const height = size('height') ?? FACEBOOK_HEIGHT
+  return { src: plugin.toString(), href: page, allow: FACEBOOK_ALLOW, aspect: `${width} / ${height}`, maxWidth: `${width}px` }
+}
+
+/**
+ * Whether `src` is acceptable for `service` before `embedFor` rewrites it: its host is the service's
+ * (#107), or the service takes the provider's page address and rewrites it (a Facebook Page).
+ */
+export function acceptsSrc(service: ServiceSlug, src: string): boolean {
+  return srcMatchesService(src, service) || (service === 'facebook-page' && facebookUrl(src) !== null)
+}
+
 /** What `ConsentEmbed` renders for one service's embed URL. */
 export interface Embed {
   /** The iframe `src`. */
@@ -156,6 +239,8 @@ export interface Embed {
   autoplay?: string
   /** The default CSS aspect-ratio of the box, when the service has its own. */
   aspect?: string
+  /** A CSS max-width for the box, when the provider's content is no wider (a Facebook Page, 500 px). */
+  maxWidth?: string
 }
 
 /**
@@ -168,6 +253,8 @@ export function embedFor(service: ServiceSlug, src: string): Embed | null {
   switch (service) {
     case 'youtube':
       return youtube(src)
+    case 'facebook-page':
+      return facebookPage(src)
     case 'google-maps':
     case 'google-calendar':
     default:

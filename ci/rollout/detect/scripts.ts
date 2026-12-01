@@ -52,11 +52,11 @@ const LINK_LIKE = new Set(['google.com/maps', 'maps.google.'])
 
 /**
  * Services that only load as an embed and have no tracker script: a mention of their host is not a
- * load. Google Calendar is detectIframes' to report. YouTube is detectIframes' too, plus the embed
+ * load. Google Calendar and the Facebook Page Plugin are detectIframes' to report. YouTube is detectIframes' too, plus the embed
  * check (`embedServiceOfUrl`) for a player, thumbnail or IFrame API outside an `<iframe>` (#173):
  * a link to a channel or a video in the footer is not a hit.
  */
-const IFRAME_ONLY = new Set<ServiceSlug>(['google-calendar', 'youtube'])
+const IFRAME_ONLY = new Set<ServiceSlug>(['google-calendar', 'youtube', 'facebook-page'])
 
 /** Elfsight loads through its platform script: detectWidgets is its only reporter (a widget, or a reason). */
 const WIDGET_ONLY = new Set<ServiceSlug>(['elfsight'])
