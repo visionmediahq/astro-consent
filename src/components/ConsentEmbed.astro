@@ -5,7 +5,7 @@
 import '../styles/contrast.css'
 import type { ImageMetadata } from 'astro'
 import config from 'virtual:astro-consent/config'
-import { embedFor } from '../embed-url'
+import { acceptsSrc, embedFor } from '../embed-url'
 import { posterError } from '../poster'
 import { scanError } from '../scan'
 import { type ServiceSlug, srcMatchesService } from '../services'
@@ -52,7 +52,7 @@ const hostOf = (url: string) => {
     return '(no host)'
   }
 }
-const ownSrc = srcMatchesService(src, service)
+const ownSrc = acceptsSrc(service, src)
 const proposed = ownSrc ? embedFor(service, src) : null
 const embed = proposed && srcMatchesService(proposed.src, service) ? proposed : null
 const unavailable = (why: string) =>
@@ -65,6 +65,11 @@ else if (!embed) unavailable(`rewrote its src to ${hostOf(proposed.src)}, which 
 const infoId = `${id ?? 'consent-embed-' + crypto.randomUUID().slice(0, 8)}-info`
 const openHref = href ?? embed?.href
 const aspect = Astro.props.aspect ?? embed?.aspect ?? '16 / 9'
+// A site's own `aspect` replaces the service's sizing, its fixed height included.
+const height = Astro.props.aspect ? undefined : embed?.height
+const boxStyle = [aspect === 'auto' ? '' : `aspect-ratio: ${aspect}`, embed?.maxWidth ? `max-width: ${embed.maxWidth}` : '', height ? `height: ${height}` : '']
+  .filter(Boolean)
+  .join('; ')
 ---
 
 {!embed ? (
@@ -77,7 +82,7 @@ const aspect = Astro.props.aspect ?? embed?.aspect ?? '16 / 9'
   data-consent-embed={service}
   data-autoplay={embed.autoplay}
   class:list={['relative flex flex-col rounded-box bg-base-200 text-base-content data-active:overflow-hidden', poster && 'isolate']}
-  style={aspect === 'auto' ? undefined : `aspect-ratio: ${aspect}`}
+  style={boxStyle || undefined}
 >
   <template data-payload>
     <iframe

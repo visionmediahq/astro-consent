@@ -160,3 +160,35 @@ test('serviceText in Swedish returns name and description_sv', () => {
     expect(serviceText(slug, 'en').description).toBe(SERVICES[slug].description_en)
   }
 })
+
+// The Facebook Page Plugin is an iframe on facebook.com/plugins/. A link to a Facebook page, and the
+// Meta Pixel's hosts, are not it: a footer link must stay unflagged and the pixel stays meta-pixel's.
+test('facebook-page matches only the Page Plugin, never a page link or the Meta Pixel', () => {
+  for (const url of [
+    'https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fdemo%2F&tabs=timeline',
+    'https://web.facebook.com/plugins/page.php?href=x',
+  ]) {
+    expect(matchesRegistry(url), url).toBe('facebook-page')
+    expect(srcMatchesService(url, 'facebook-page'), url).toBe(true)
+  }
+  for (const url of [
+    'https://www.facebook.com/demobadet/',
+    'https://facebook.com/',
+    'https://www.facebook.com/plugins',
+    'https://www.facebook.com/pluginsx/page.php',
+    // Other social plugins: ConsentEmbed cannot show them, so they are not this service's.
+    'https://www.facebook.com/plugins/like.php?href=x',
+    'https://www.facebook.com/plugins/video.php?href=x',
+    'https://www.facebook.com/plugins/comments.php?href=x',
+  ]) {
+    expect(srcMatchesService(url, 'facebook-page'), url).toBe(false)
+  }
+  expect(matchesRegistry('https://www.facebook.com/demobadet/')).toBeNull()
+  expect(matchesRegistry('https://www.facebook.com/plugins/like.php?href=x')).toBeNull()
+  expect(matchesRegistry('https://connect.facebook.net/sv_SE/fbevents.js')).toBe('meta-pixel')
+  expect(matchesRegistry('https://www.facebook.com/tr?id=1&ev=PageView')).toBe('meta-pixel')
+  expect(srcMatchesService('https://www.facebook.com/tr?id=1', 'facebook-page')).toBe(false)
+  for (const url of ['https://evil.io/facebook.com/plugins/page.php', 'https://facebook.com.evil.io/plugins/page.php', 'https://notfacebook.com/plugins/page.php']) {
+    expect(srcMatchesService(url, 'facebook-page'), url).toBe(false)
+  }
+})

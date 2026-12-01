@@ -71,7 +71,7 @@ repo tool and is not part of the installed package.)
 
 | Field | Required | Meaning |
 |---|---|---|
-| `services` | yes | Registry slugs the site uses: `google-maps`, `google-calendar`, `youtube` (ConsentEmbed), `elfsight` (ConsentWidget), `google-analytics`, `google-ads`, `meta-pixel`. An empty list gives notice mode. |
+| `services` | yes | Registry slugs the site uses: `google-maps`, `google-calendar`, `youtube`, `facebook-page` (ConsentEmbed), `elfsight` (ConsentWidget), `google-analytics`, `google-ads`, `meta-pixel`. An empty list gives notice mode. |
 | `policy_url` | no | Absolute http(s) URL of the site's privacy policy. Without it there is no "Läs mer" / "Integritetspolicy" link, except on English pages where `policy_urls.en` still gives one. |
 | `policy_urls` | no | `{ "en": "https://kund.se/en/privacy" }`: the privacy policy page the English banner's "Read more" links to. Without it the English banner links to `policy_url`. Only `en` is accepted. |
 | `log_endpoint` | no | Absolute https URL. When set, every choice is sent there with `navigator.sendBeacon`. Requires Astro's `site` to be set to the real domain. |
@@ -213,6 +213,61 @@ In English:
 > YouTube" or have consented to external content. Your IP address is then sent to Google, together
 > with details of your browser and the page the video is on, and YouTube may set cookies or store
 > data in your browser.
+
+#### Facebook Page
+
+```astro
+<ConsentEmbed service="facebook-page" src="https://www.facebook.com/Stromstadsbadanstalt/" title="Flödet från Facebook" />
+```
+
+Shows a Facebook Page's public timeline (Meta's Page Plugin). `src` is either of:
+
+- the page's address, `https://www.facebook.com/<name>/` (also without the trailing slash, on
+  `m.facebook.com` or `web.facebook.com`, `https://www.facebook.com/pages/<name>/<id>` and
+  `https://www.facebook.com/profile.php?id=<id>`);
+- a ready Page Plugin URL, `https://www.facebook.com/plugins/page.php?href=…`, as Meta's embed
+  code gives it. Its settings (`tabs=events`, `width`, `height`, …) are kept; the `href` must be a
+  Facebook Page address.
+
+From a page address the iframe loads `https://www.facebook.com/plugins/page.php` with
+`tabs=timeline`, `width=500`, `height=600`, `small_header=true`, `adapt_container_width=true`,
+`hide_cover=false` and `show_facepile=false`, and `allow="clipboard-write; encrypted-media;
+picture-in-picture; web-share"`. "Öppna i Facebook" links to the page itself, not to the plugin.
+The box is at most as wide as the plugin (500 px, or the `width` of a ready URL) and exactly as
+tall (600 px, or its `height`; a ready URL without them is 340 x 500, as Meta draws it). The plugin
+narrows to fit a phone's column but keeps its height, so the box does too: pass `aspect` to use an
+aspect-ratio instead. It is left-aligned: wrap it, or give the parent `mx-auto`, to centre it.
+
+A post, group, event, share link or any other URL that is not a Facebook Page, and a `src` on
+another host, shows "… kan inte visas." and a warning in the build or server log; the build still
+passes. A plain `<a href="https://www.facebook.com/…">` link needs no service and is not scanned.
+Only the Page Plugin (`/plugins/page.php`) is this service's: a Like button, comments or video
+plugin is not, and rollout detect leaves it to a technician. So does Meta's JavaScript SDK
+(`connect.facebook.net/…/sdk.js` with a `.fb-page` div), which detect reports as a script-built
+embed to move to ConsentEmbed, not as a Meta Pixel.
+
+The button reads "Visa Facebook" and the banner's "Externt innehåll" covers it. Adding
+`facebook-page` to a site's `privacy.json` gives the site a new consent version, so its visitors are
+asked again; other sites are not affected. Nothing autoplays.
+
+Hosts: the page frames `https://www.facebook.com`, so a site with a Content-Security-Policy adds it
+to `frame-src`. The plugin then loads its own scripts, images and video from Meta's hosts
+(`connect.facebook.net`, `*.fbcdn.net`) from inside its frame: the site's CSP does not cover those,
+but a network allowlist must let them through.
+
+A line for the site's privacy policy:
+
+> Vi visar flödet från vår Facebooksida (Meta Platforms Ireland Ltd). Flödet hämtas först när du
+> klickar på "Visa Facebook" eller har gett ditt samtycke till externt innehåll. Då skickas din
+> IP-adress till Meta, tillsammans med uppgifter om din webbläsare och vilken sida flödet finns på,
+> och Facebook kan sätta cookies eller spara uppgifter i din webbläsare.
+
+In English:
+
+> We show the feed from our Facebook Page (Meta Platforms Ireland Ltd). The feed is loaded only when
+> you click "Show Facebook" or have consented to external content. Your IP address is then sent to
+> Meta, together with details of your browser and the page the feed is on, and Facebook may set
+> cookies or store data in your browser.
 
 ### `<ConsentWidget>`
 

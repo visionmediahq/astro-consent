@@ -1010,3 +1010,38 @@ describe('detect: YouTube outside ConsentEmbed (#173)', () => {
     expect(r.classification).toBe('notice')
   })
 })
+
+// #190 review: Meta's "Get code" gives the Page Plugin as the JavaScript SDK plus a .fb-page div
+// more often than as an iframe. The SDK is on connect.facebook.net, a meta-pixel host, but it is no
+// pixel: it is a script-built Facebook embed that a technician has to move to ConsentEmbed.
+describe('detectScripts: the Facebook SDK is a script-built embed, not a Meta Pixel', () => {
+  const FB_PAGE = '<div class="fb-page" data-href="https://www.facebook.com/demobadet/" data-tabs="timeline"></div>'
+  test.each([
+    ['a script tag', `<div id="fb-root"></div><script async defer crossorigin="anonymous" src="https://connect.facebook.net/sv_SE/sdk.js#xfbml=1&version=v19.0"></script>${FB_PAGE}`],
+    ['the async snippet', `<script is:inline>(function(d, s, id){var js = d.createElement(s); js.id = id; js.src = "//connect.facebook.net/en_US/sdk.js#xfbml=1"; d.head.appendChild(js)}(document, 'script', 'facebook-jssdk'))</script>${FB_PAGE}`],
+    ['the old all.js', `<script src="https://connect.facebook.net/sv_SE/all.js#xfbml=1"></script>${FB_PAGE}`],
+  ])('%s', (_name, markup) => {
+    const r = detectScripts(inline({ 'src/components/Facebook.astro': `${markup}\n` }))
+    expect(r.trackers).toEqual([])
+    expect(r.scriptBuilt).toEqual([{ service: 'facebook-page', file: 'src/components/Facebook.astro', where: 'Facebook SDK' }])
+    expect(r.scriptHosts).toEqual([])
+  })
+
+  test('the SDK in a public/ script is reported too', () => {
+    const r = detectScripts(inline({ 'public/fb.js': "s.src = 'https://connect.facebook.net/sv_SE/sdk.js'\n" }))
+    expect(r.trackers).toEqual([])
+    expect(r.scriptBuilt).toEqual([{ service: 'facebook-page', file: 'public/fb.js', where: 'Facebook SDK' }])
+  })
+
+  test('the pixel next to the SDK is still meta-pixel', () => {
+    const r = detectScripts(
+      inline({
+        'src/layouts/Base.astro': page(
+          '<script src="https://connect.facebook.net/sv_SE/sdk.js"></script><script is:inline>!function(){n.src="https://connect.facebook.net/en_US/fbevents.js"}(); fbq(\'init\', \'1\')</script>',
+        ),
+      }),
+    )
+    expect(r.trackers).toEqual(['meta-pixel'])
+    expect(r.scriptBuilt.map((s) => s.service)).toEqual(['facebook-page'])
+  })
+})

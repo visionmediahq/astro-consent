@@ -92,6 +92,16 @@
       ],
       "description_sv": "Videor från YouTube.",
       "description_en": "Videos from YouTube."
+    },
+    "facebook-page": {
+      "name": "Facebook",
+      "vendor": "Meta Platforms Ireland Ltd",
+      "category": "external",
+      "match": [
+        "facebook.com/plugins/page.php"
+      ],
+      "description_sv": "Flöden från Facebooksidor.",
+      "description_en": "Feeds from Facebook Pages."
     }
   }
 }
