@@ -19,7 +19,7 @@ const policyUrl = policyUrlFor(config, lang)
   data-privacy-links
   aria-label={t.region}
   lang={lang === 'sv' ? undefined : lang}
-  class:list={['flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs', Astro.props.class]}
+  class:list={['flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-base sm:text-xs', Astro.props.class]}
 >
   <button type="button" class="link link-hover" data-consent-open>{t.links.settings}</button>
   {policyUrl && <a href={policyUrl} class="link link-hover">{t.links.policy}</a>}

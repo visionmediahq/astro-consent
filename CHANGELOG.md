@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The embed placeholder's "Visa …" button is 16px and at least 44px tall on a phone
+  (`max-sm:text-base min-h-11`, a normal `btn` there), like the banner's buttons; it was `btn-sm`'s
+  12px and 32px, under what a phone needs and flagged in Vision Media's pre-QA check (#146). From
+  `sm` up it is `btn-sm` as before. Checked on a map, a widget and a poster placeholder.
+- `PrivacyLinks` is 16px on a phone (`text-base sm:text-xs`); 12px from `sm` up as before (#146).
+
 ## 1.3.0
 
 - New: a `youtube` service (category `external`, vendor Google Ireland Ltd).
