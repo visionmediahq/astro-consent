@@ -500,3 +500,20 @@ describe('detectIframes: fails closed (review round 1)', () => {
     expect(detectIframes(inline({ 'public/dokument/a.docx': `PK\u0000<iframe src="${MAP}">`, 'public/b.xlsx': `\u0000<iframe src="${MAP}">` }), []).iframes).toEqual([])
   })
 })
+
+// #190 review: only the Page Plugin is facebook-page. A Like button, comments or video plugin
+// cannot be shown by ConsentEmbed, so it stays an unregistered iframe for a technician.
+describe('detectIframes: Facebook plugins', () => {
+  test('page.php is facebook-page, the other plugins are not', () => {
+    const r = detectIframes(
+      inline({
+        'src/pages/index.astro':
+          '<iframe src="https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fdemo%2F" title="a"></iframe>\n' +
+          '<iframe src="https://www.facebook.com/plugins/like.php?href=x" title="b"></iframe>\n' +
+          '<iframe src="https://www.facebook.com/plugins/video.php?href=x" title="c"></iframe>\n',
+      }),
+      [],
+    )
+    expect(r.iframes.map((f) => f.service)).toEqual(['facebook-page', null, null])
+  })
+})

@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- New: a `facebook-page` service (category `external`, vendor Meta Platforms Ireland Ltd) for a
+  Facebook Page's timeline, Meta's Page Plugin. `<ConsentEmbed service="facebook-page" src="…" />`
+  takes the page's address (`https://www.facebook.com/<name>/`, `/pages/<name>/<id>`,
+  `/profile.php?id=<id>`) or a ready `/plugins/page.php?href=…` URL, whose settings are kept. The
+  box is at most as wide as the plugin (500 px) and as tall as it (600 px), on a phone too.
+  "Öppna i Facebook" links to the page. Anything else on facebook.com (a post, a group, a Like
+  button) shows "… kan inte visas." and a warning in the build log. Same consent flow as a map; no
+  new strings. A site that adds the service gets a new consent version; others are not affected.
+- `ConsentEmbed`: a service can set the box's `max-width` and a fixed `height`; a site's `aspect`
+  replaces both.
+- Rollout detect: a Facebook Page Plugin iframe is `facebook-page`; other Facebook plugin iframes
+  stay unregistered hosts. Meta's JavaScript SDK (`connect.facebook.net/…/sdk.js`) is a script-built
+  `facebook-page` embed for a technician, no longer a Meta Pixel.
+
 ## 1.3.0
 
 - New: a `youtube` service (category `external`, vendor Google Ireland Ltd).

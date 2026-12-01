@@ -295,7 +295,7 @@ describe('embedFor facebook-page', () => {
     'https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2FStromstadsbadanstalt%2F&tabs=timeline&width=500&height=600&small_header=true&adapt_container_width=true&hide_cover=false&show_facepile=false'
   const fb = (src: string) => embedFor('facebook-page', src)
 
-  test('a page address of any form gives the plugin URL, a link to the page, and the 500 / 600 box', () => {
+  test('a page address of any form gives the plugin URL, a link to the page, and a box at most 500 wide and 600 tall', () => {
     for (const src of [
       PAGE,
       'https://www.facebook.com/Stromstadsbadanstalt',
@@ -309,8 +309,9 @@ describe('embedFor facebook-page', () => {
         src: PLUGIN,
         href: PAGE,
         allow: 'clipboard-write; encrypted-media; picture-in-picture; web-share',
-        aspect: '500 / 600',
+        aspect: 'auto',
         maxWidth: '500px',
+        height: '600px',
       })
       expect(srcMatchesService(fb(src)!.src, 'facebook-page')).toBe(true)
       expect(acceptsSrc('facebook-page', src), src).toBe(true)
@@ -328,12 +329,21 @@ describe('embedFor facebook-page', () => {
     const embed = fb(src)!
     expect(embed.src).toBe(src)
     expect(embed.href).toBe('https://www.facebook.com/demobadet/')
-    expect(embed.aspect).toBe('340 / 400')
+    expect(embed.aspect).toBe('auto')
     expect(embed.maxWidth).toBe('340px')
+    expect(embed.height).toBe('400px')
     expect(fb(PLUGIN)!.src).toBe(PLUGIN)
     // Meta's embed code goes up to 500 wide, never wider.
     expect(fb(`${PLUGIN.replace('width=500', 'width=900')}`)!.maxWidth).toBe('500px')
-    expect(fb('https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fdemo%2F')!.aspect).toBe('500 / 600')
+  })
+
+  test("a ready plugin URL without width or height is sized as Meta draws it: 340 x 500", () => {
+    const bare = fb('https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fdemo%2F')!
+    expect([bare.maxWidth, bare.height]).toEqual(['340px', '500px'])
+    const tall = fb('https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fdemo%2F&height=300')!
+    expect([tall.maxWidth, tall.height]).toEqual(['340px', '300px'])
+    const wide = fb('https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fdemo%2F&width=450')!
+    expect([wide.maxWidth, wide.height]).toEqual(['450px', '500px'])
   })
 
   test('anything that is not a Facebook Page gives no embed', () => {
@@ -351,6 +361,21 @@ describe('embedFor facebook-page', () => {
       'https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fgroups%2F1%2F',
       'https://www.facebook.com/profile.php',
       'https://www.facebook.com/profile.php?id=abc',
+      // Facebook's own sections, which look like a page name.
+      'https://www.facebook.com/pages/',
+      'https://www.facebook.com/people/',
+      'https://www.facebook.com/notes',
+      'https://www.facebook.com/messages/',
+      'https://www.facebook.com/settings',
+      'https://www.facebook.com/bookmarks',
+      'https://www.facebook.com/media',
+      'https://www.facebook.com/places',
+      'https://www.facebook.com/pg',
+      'https://www.facebook.com/p',
+      'https://www.facebook.com/me',
+      'https://www.facebook.com/notifications',
+      'https://www.facebook.com/fundraisers',
+      'https://www.facebook.com/live',
       'https://evil.io/Stromstadsbadanstalt/',
       'https://facebook.com.evil.io/Stromstadsbadanstalt/',
       'https://notfacebook.com/Stromstadsbadanstalt/',

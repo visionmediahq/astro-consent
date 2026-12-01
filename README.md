@@ -233,13 +233,18 @@ From a page address the iframe loads `https://www.facebook.com/plugins/page.php`
 `tabs=timeline`, `width=500`, `height=600`, `small_header=true`, `adapt_container_width=true`,
 `hide_cover=false` and `show_facepile=false`, and `allow="clipboard-write; encrypted-media;
 picture-in-picture; web-share"`. "Öppna i Facebook" links to the page itself, not to the plugin.
-The box is at most as wide as the plugin (500 px, or the `width` of a ready URL) and follows its
-`width / height` as aspect-ratio (`500 / 600` by default); pass `aspect` to change the ratio. It
-is left-aligned: wrap it, or give the parent `mx-auto`, to centre it.
+The box is at most as wide as the plugin (500 px, or the `width` of a ready URL) and exactly as
+tall (600 px, or its `height`; a ready URL without them is 340 x 500, as Meta draws it). The plugin
+narrows to fit a phone's column but keeps its height, so the box does too: pass `aspect` to use an
+aspect-ratio instead. It is left-aligned: wrap it, or give the parent `mx-auto`, to centre it.
 
 A post, group, event, share link or any other URL that is not a Facebook Page, and a `src` on
 another host, shows "… kan inte visas." and a warning in the build or server log; the build still
 passes. A plain `<a href="https://www.facebook.com/…">` link needs no service and is not scanned.
+Only the Page Plugin (`/plugins/page.php`) is this service's: a Like button, comments or video
+plugin is not, and rollout detect leaves it to a technician. So does Meta's JavaScript SDK
+(`connect.facebook.net/…/sdk.js` with a `.fb-page` div), which detect reports as a script-built
+embed to move to ConsentEmbed, not as a Meta Pixel.
 
 The button reads "Visa Facebook" and the banner's "Externt innehåll" covers it. Adding
 `facebook-page` to a site's `privacy.json` gives the site a new consent version, so its visitors are

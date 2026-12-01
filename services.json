@@ -98,7 +98,7 @@
       "vendor": "Meta Platforms Ireland Ltd",
       "category": "external",
       "match": [
-        "facebook.com/plugins/"
+        "facebook.com/plugins/page.php"
       ],
       "description_sv": "Flöden från Facebooksidor.",
       "description_en": "Feeds from Facebook Pages."

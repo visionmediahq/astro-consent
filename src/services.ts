@@ -84,8 +84,10 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     vendor: 'Meta Platforms Ireland Ltd',
     category: 'external',
     // The Page Plugin iframe only. The bare facebook.com host is deliberately not here: sites link to
-    // their Facebook page, and a link is no request. connect.facebook.net and facebook.com/tr are meta-pixel's.
-    match: ['facebook.com/plugins/'],
+    // their Facebook page, and a link is no request. Nor are the other plugins (like.php, video.php,
+    // comments.php): ConsentEmbed cannot show them, so rollout leaves them to a technician.
+    // connect.facebook.net and facebook.com/tr are meta-pixel's.
+    match: ['facebook.com/plugins/page.php'],
     description_sv: 'Flöden från Facebooksidor.',
     description_en: 'Feeds from Facebook Pages.',
   },

@@ -382,7 +382,8 @@ test('ConsentEmbed facebook-page: the plugin iframe in the payload only, a 500 p
   )
   expect(iframe.getAttribute('allow')).toBe('clipboard-write; encrypted-media; picture-in-picture; web-share')
   expect(html.querySelector('#page a[data-open]')!.getAttribute('href')).toBe('https://www.facebook.com/Stromstadsbadanstalt/')
-  expect(html.querySelector('#page')!.getAttribute('style')).toBe('aspect-ratio: 500 / 600; max-width: 500px')
+  // The plugin fits its width to the frame but keeps the height it was asked for: a fixed height, no aspect-ratio.
+  expect(html.querySelector('#page')!.getAttribute('style')).toBe('max-width: 500px; height: 600px')
   expect(html.querySelector('#page')!.hasAttribute('data-autoplay')).toBe(false)
   // Nothing outside the inert template names Facebook's plugin: no iframe, no preconnect.
   expect(html.querySelectorAll('iframe').filter((el) => el.parentNode?.rawTagName !== 'template')).toHaveLength(0)

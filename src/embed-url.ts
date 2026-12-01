@@ -142,14 +142,19 @@ function youtube(src: string): Embed | null {
 
 const FACEBOOK = 'https://www.facebook.com'
 const FACEBOOK_ALLOW = 'clipboard-write; encrypted-media; picture-in-picture; web-share'
-/** The Page Plugin is at most 500 px wide; the box follows its default 500 x 600. */
+/** The Page Plugin is at most 500 px wide; from a page address the box follows the 500 x 600 we ask for. */
 const FACEBOOK_WIDTH = 500
 const FACEBOOK_HEIGHT = 600
+/** What Meta draws when a ready plugin URL leaves out `width` or `height`. */
+const FACEBOOK_DEFAULT_WIDTH = 340
+const FACEBOOK_DEFAULT_HEIGHT = 500
 /** First path segments of facebook.com that are not a page's name. */
 const FACEBOOK_RESERVED = new Set([
   'plugins', 'tr', 'sharer', 'sharer.php', 'share', 'dialog', 'login', 'login.php', 'groups', 'events', 'watch',
   'marketplace', 'photo', 'photo.php', 'permalink.php', 'story.php', 'video', 'videos', 'reel', 'hashtag', 'gaming',
   'help', 'policies', 'privacy', 'business', 'ads', 'friends', 'stories', 'public', 'search', 'l.php', 'home.php',
+  'pages', 'pg', 'p', 'people', 'profile', 'me', 'notes', 'messages', 'settings', 'bookmarks', 'media', 'places',
+  'notifications', 'fundraisers', 'live', 'saved', 'memories', 'feeds', 'reels',
 ])
 const FACEBOOK_NAME = /^[A-Za-z0-9._-]+$/
 
@@ -210,9 +215,12 @@ function facebookPage(src: string): Embed | null {
     const value = plugin.searchParams.get(name)
     return value && /^\d{2,4}$/.test(value) ? Number(value) : null
   }
-  const width = Math.min(size('width') ?? FACEBOOK_WIDTH, FACEBOOK_WIDTH)
-  const height = size('height') ?? FACEBOOK_HEIGHT
-  return { src: plugin.toString(), href: page, allow: FACEBOOK_ALLOW, aspect: `${width} / ${height}`, maxWidth: `${width}px` }
+  // From a page address both are set above; a ready URL that leaves one out gets Meta's default.
+  const width = Math.min(size('width') ?? FACEBOOK_DEFAULT_WIDTH, FACEBOOK_WIDTH)
+  const height = size('height') ?? FACEBOOK_DEFAULT_HEIGHT
+  // The plugin fits its width to the frame (adapt_container_width) but keeps the height it was asked
+  // for, so the box gets that height, not an aspect-ratio that would cut the feed off on a phone.
+  return { src: plugin.toString(), href: page, allow: FACEBOOK_ALLOW, aspect: 'auto', maxWidth: `${width}px`, height: `${height}px` }
 }
 
 /**
@@ -241,6 +249,8 @@ export interface Embed {
   aspect?: string
   /** A CSS max-width for the box, when the provider's content is no wider (a Facebook Page, 500 px). */
   maxWidth?: string
+  /** A fixed CSS height for the box, when the provider's content has one whatever its width (a Facebook Page). Dropped when the site passes `aspect`. */
+  height?: string
 }
 
 /**

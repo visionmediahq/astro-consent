@@ -58,6 +58,15 @@ const LINK_LIKE = new Set(['google.com/maps', 'maps.google.'])
  */
 const IFRAME_ONLY = new Set<ServiceSlug>(['google-calendar', 'youtube', 'facebook-page'])
 
+/**
+ * The Facebook JavaScript SDK (`sdk.js`, the old `all.js`): how Meta's "Get code" most often gives
+ * the Page Plugin, a `.fb-page` div the SDK fills in. Its host, connect.facebook.net, is meta-pixel's,
+ * but the SDK is no pixel: detect reports it as a script-built facebook-page embed, for a technician
+ * to move to ConsentEmbed, and never as a tracker or an unknown script host.
+ */
+const FACEBOOK_SDK = /connect\.facebook\.net\/\w+\/(?:sdk|all)(?:\/[\w.-]+)?\.js/i
+const FACEBOOK_SDK_ALL = new RegExp(FACEBOOK_SDK.source, 'gi')
+
 /** Elfsight loads through its platform script: detectWidgets is its only reporter (a widget, or a reason). */
 const WIDGET_ONLY = new Set<ServiceSlug>(['elfsight'])
 
@@ -140,6 +149,7 @@ const urlsIn = (text: string): string[] => text.match(/(?:https?:)?\/\/[^\s"'<>`
 
 /** The registry service a URL loads, with a Facebook page link (`facebook.com/<page>`) not counted. */
 function serviceOfUrl(url: string): ServiceSlug | null {
+  if (FACEBOOK_SDK.test(url)) return null
   let parsed: URL
   try {
     parsed = new URL(url.startsWith('//') ? `https:${url}` : url)
@@ -155,7 +165,7 @@ function serviceOfUrl(url: string): ServiceSlug | null {
 
 /** Trackers anywhere in a text: bare registry hosts (Maps outside iframe tags), tracker calls, pixel URLs. */
 function trackersInText(text: string): ServiceSlug[] {
-  const lower = text.toLowerCase()
+  const lower = text.toLowerCase().replace(FACEBOOK_SDK_ALL, '')
   const withoutIframes = withoutIframeTags(lower)
   const out: ServiceSlug[] = []
   for (const [pattern, slug] of HOST_PATTERNS) if ((slug === 'google-maps' ? withoutIframes : lower).includes(pattern)) out.push(slug)
@@ -421,7 +431,7 @@ function unregisteredHosts(urls: string[]): string[] {
   for (const u of urls) {
     // reCAPTCHA has its own report (`recaptcha`) and wire replaces it with spam-guard. Sentry's
     // bundle is detectSentry's to report, and wire's to self-host (#93).
-    if (serviceOfUrl(u) !== null || RECAPTCHA.test(u) || isSelfHostableBundle(u)) continue
+    if (serviceOfUrl(u) !== null || RECAPTCHA.test(u) || isSelfHostableBundle(u) || FACEBOOK_SDK.test(u)) continue
     let parsed: URL
     try {
       parsed = new URL(u.startsWith('//') ? `https:${u}` : u)
@@ -551,6 +561,7 @@ export function detectScripts(files: SiteFiles): DetectedScripts {
       if (literal) addBanner(`home-made gate: ${storage} with '${literal}' in ${file}`)
     }
     if (RECAPTCHA.test(text)) recaptcha = true
+    if (FACEBOOK_SDK.test(text)) addBuilt({ service: 'facebook-page', file, where: 'Facebook SDK' })
 
     if (file.endsWith('.html')) addHosts(file, htmlScriptSrcs(text))
     // A file outside `.astro` that requests YouTube (#173): a script module that builds the

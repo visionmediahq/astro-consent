@@ -28,7 +28,7 @@ test('the placeholders say what showing the feed means, link to the page, and re
   expect(stubs.registry).toEqual([])
 })
 
-test('the box is at most 500 px wide in a wide column, and a ready plugin URL sizes its own', async ({ page, context }) => {
+test('the box is at most 500 px wide and as tall as the plugin, at any width; a ready plugin URL sizes its own', async ({ page, context }) => {
   await stub(context)
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.goto('/facebook')
@@ -41,6 +41,12 @@ test('the box is at most 500 px wide in a wide column, and a ready plugin URL si
   await page.setViewportSize({ width: 320, height: 700 })
   const narrow = await embed(page, 'fb-page').boundingBox()
   expect(narrow!.width).toBeLessThanOrEqual(320)
+  // The plugin keeps height=600 in a narrow frame: a box scaled down by aspect-ratio would cut it off.
+  expect(narrow!.height).toBe(600)
+  await action(page, 'none').click()
+  await show(page, 'fb-page').click()
+  const frame = await embed(page, 'fb-page').locator('iframe').boundingBox()
+  expect(frame!.height).toBe(600)
 })
 
 test('the plain link to the page requests nothing, and a click on it is a navigation, not a load', async ({ page, context }) => {
