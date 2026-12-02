@@ -20,6 +20,7 @@ import { FONTS_BRANCH } from '../../../ci/rollout/wire/fonts'
 import { BRANCH } from '../../../ci/rollout/wire/index'
 import { SENTRY_BRANCH } from '../../../ci/rollout/wire/sentry'
 import { UPDATE_BRANCH } from '../../../ci/rollout/wire/update'
+import { LANG_BRANCH } from '../../../ci/rollout/wire/lang'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -34,12 +35,20 @@ const rolloutDir = (): string => {
 const answer = (map: Record<string, { code: number; out: string }>): Exec => async (cmd, args) => map[[cmd, ...args].join(' ')] ?? { code: 1, out: 'unexpected' }
 
 describe('FLOWS', () => {
-  test('one flow per branch: consent-banner, fonts-selfhost, astro-consent-update and sentry-selfhost, each refusing the others', () => {
-    expect(Object.keys(FLOWS)).toEqual([BRANCH, FONTS_BRANCH, UPDATE_BRANCH, SENTRY_BRANCH])
-    expect(FLOWS['consent-banner']).toMatchObject({ branch: 'consent-banner', others: ['fonts-selfhost', 'astro-consent-update', 'sentry-selfhost'], title: 'Samtyckesbanner (astro-consent)' })
-    expect(FLOWS['fonts-selfhost']).toMatchObject({ branch: 'fonts-selfhost', others: ['consent-banner', 'astro-consent-update', 'sentry-selfhost'], title: 'Google Fonts från sajten själv' })
-    expect(FLOWS['astro-consent-update']).toMatchObject({ branch: 'astro-consent-update', others: ['consent-banner', 'fonts-selfhost', 'sentry-selfhost'], title: 'Uppdatera astro-consent' })
-    expect(FLOWS['sentry-selfhost']).toMatchObject({ branch: 'sentry-selfhost', others: ['consent-banner', 'fonts-selfhost', 'astro-consent-update'], title: 'Felrapporteringens skript från sajten själv' })
+  test('one flow per branch: consent-banner, fonts-selfhost, astro-consent-update, sentry-selfhost and site-language, each refusing the others', () => {
+    expect(Object.keys(FLOWS)).toEqual([BRANCH, FONTS_BRANCH, UPDATE_BRANCH, SENTRY_BRANCH, LANG_BRANCH])
+    expect(FLOWS['consent-banner']).toMatchObject({ branch: 'consent-banner', others: ['fonts-selfhost', 'astro-consent-update', 'sentry-selfhost', 'site-language'], title: 'Samtyckesbanner (astro-consent)' })
+    expect(FLOWS['fonts-selfhost']).toMatchObject({ branch: 'fonts-selfhost', others: ['consent-banner', 'astro-consent-update', 'sentry-selfhost', 'site-language'], title: 'Google Fonts från sajten själv' })
+    expect(FLOWS['astro-consent-update']).toMatchObject({ branch: 'astro-consent-update', others: ['consent-banner', 'fonts-selfhost', 'sentry-selfhost', 'site-language'], title: 'Uppdatera astro-consent' })
+    expect(FLOWS['sentry-selfhost']).toMatchObject({ branch: 'sentry-selfhost', others: ['consent-banner', 'fonts-selfhost', 'astro-consent-update', 'site-language'], title: 'Felrapporteringens skript från sajten själv' })
+    // #156: the language of a live banner, edited in place; it installs the release like update.
+    expect(FLOWS['site-language']).toMatchObject({
+      branch: 'site-language',
+      others: ['consent-banner', 'fonts-selfhost', 'astro-consent-update', 'sentry-selfhost'],
+      title: 'Samtyckesbannern på sajtens språk',
+      selfHosting: false,
+    })
+    expect(FLOWS['site-language'].template).toMatch(/pr-body\.lang\.sv\.md$/)
     expect(FLOWS['sentry-selfhost'].template).toMatch(/pr-body\.sentry\.sv\.md$/)
     // The self-hosting flows install nothing and may run before the banner is live.
     expect(Object.values(FLOWS).filter((f) => f.selfHosting).map((f) => f.branch)).toEqual(['fonts-selfhost', 'sentry-selfhost'])
@@ -58,6 +67,7 @@ describe('FLOWS', () => {
     expect(STEPS.filter((s) => !FLOWS['sentry-selfhost'].steps.includes(s))).toEqual(['consent-paths', 'contrast', 'fonts'])
     // The banner changes with the package: every banner step, fonts when the branch self-hosts them.
     expect(FLOWS['astro-consent-update'].steps).toEqual(FLOWS['consent-banner'].steps)
+    expect(FLOWS['site-language'].steps).toEqual(FLOWS['consent-banner'].steps)
     for (const flow of Object.values(FLOWS)) expect(flow.steps).toEqual(STEPS.filter((s) => flow.steps.includes(s)))
   })
 })
@@ -68,7 +78,8 @@ describe('branch detection', () => {
     expect(isFlowBranch('consent-banner')).toBe(true)
     expect(isFlowBranch('feature/consent-banner')).toBe(false)
     expect(flowOf('astro-consent-update', 'pr', '/x').branch).toBe('astro-consent-update')
-    expect(() => flowOf('main', 'pr', '/x')).toThrow('pr runs on branch consent-banner or fonts-selfhost or astro-consent-update or sentry-selfhost; /x is on main')
+    expect(() => flowOf('main', 'pr', '/x')).toThrow('pr runs on branch consent-banner or fonts-selfhost or astro-consent-update or sentry-selfhost or site-language; /x is on main')
+    expect(flowOf('site-language', 'verify', '/x').branch).toBe('site-language')
     expect(flowOf('sentry-selfhost', 'verify', '/x').branch).toBe('sentry-selfhost')
     expect(() => flowOf('', 'merge', '/x')).toThrow(/is on \(unknown\)/)
   })
@@ -87,7 +98,8 @@ describe('state files', () => {
     expect(statePath('/s/.rollout', 'pr-body.md', 'consent-banner')).toBe('/s/.rollout/pr-body.md')
   })
 
-  test('astro-consent-update: its own names too', () => {
+  test('astro-consent-update and site-language: their own names too', () => {
+    expect(stateName('verify.json', 'site-language')).toBe('verify-site-language.json')
     expect(stateName('verify.json', 'astro-consent-update')).toBe('verify-astro-consent-update.json')
     expect(stateName('shots', 'astro-consent-update')).toBe('shots-astro-consent-update')
   })

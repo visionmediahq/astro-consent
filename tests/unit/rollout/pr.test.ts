@@ -727,3 +727,69 @@ describe('openPr on astro-consent-update', () => {
     }
   })
 })
+
+// #156: the site-language flow's body.
+const LANG_GOLDEN = join(import.meta.dirname, 'fixtures/pr-body/site-language.md.txt')
+
+/** A clone on site-language with English and German pages, an English map page, its verify file and shots. */
+function langDir(): string {
+  const dir = siteDir()
+  writeFileSync(
+    join(dir, '.rollout/report.json'),
+    JSON.stringify(report({ classification: 'consent', languages: { codes: ['de', 'en'], astroI18n: false, policyPages: { en: '/en/privacy' } } })),
+  )
+  writeFileSync(join(dir, '.rollout/verify-site-language.json'), JSON.stringify(PASS))
+  mkdirSync(join(dir, '.rollout/shots-site-language'))
+  writeFileSync(join(dir, '.rollout/shots-site-language/en-360-open.png'), 'png')
+  mkdirSync(join(dir, 'src/pages/en'), { recursive: true })
+  writeFileSync(
+    join(dir, 'src/pages/en/contact.astro'),
+    "---\nimport ConsentEmbed from '@visionmediahq/astro-consent/components/ConsentEmbed.astro'\n---\n<main>\n  <ConsentEmbed service=\"google-maps\" src=\"https://www.google.com/maps/embed?pb=1\" title=\"Karta till kontoret\" lang=\"en\" />\n</main>\n",
+  )
+  return dir
+}
+const PRIVACY_LANG = '{\n  "services": ["google-maps"],\n  "policy_url": "https://kund.se/integritetspolicy",\n  "policy_urls": { "en": "https://kund.se/en/privacy" }\n}\n'
+const langFake = (mainLock = lockAt('1.1.2', OLD), more: Record<string, Answer> = {}) =>
+  fake({
+    'git rev-parse --abbrev-ref HEAD': { code: 0, out: 'site-language\n' },
+    'git diff --name-only origin/main...HEAD': { code: 0, out: 'package-lock.json\npackage.json\nsrc/data/privacy.json\nsrc/layouts/Layout.astro\nsrc/pages/en/contact.astro\n' },
+    'git show origin/main:package-lock.json': { code: 0, out: mainLock },
+    'git show HEAD:package-lock.json': { code: 0, out: lockAt('1.1.4', NEW) },
+    'git show HEAD:src/data/privacy.json': { code: 0, out: PRIVACY_LANG },
+    ...more,
+  })
+
+describe('openPr on site-language (#156)', () => {
+  test('its title and branch, every other flow checked; the body names the languages, the policy link, the site texts and the update', async () => {
+    const dir = langDir()
+    const f = langFake()
+    const r = await openPr(dir, opts(f, { consentVersionAt: (sha: string) => ({ [OLD]: 2, [NEW]: 2 })[sha] ?? null }))
+    expect(r.files.map((x) => x.to)).toEqual(['docs/rollout/2026-10-06-astro-consent/kund/en-360-open.png'])
+    const create = f.calls.find((c) => c.startsWith('gh pr create'))!
+    expect(create).toContain('-H site-language')
+    expect(create).toContain(`-t ${FLOWS['site-language'].title}`)
+    for (const other of ['consent-banner', 'fonts-selfhost', 'astro-consent-update', 'sentry-selfhost']) {
+      expect(f.calls).toContain(`gh pr list -R visionmediahq/kund --head ${other} --state open --json url,title`)
+    }
+    const body = readFileSync(join(dir, '.rollout/pr-body-site-language.md'), 'utf8')
+    if (process.env['UPDATE_GOLDEN']) writeFileSync(LANG_GOLDEN, body)
+    expect(body).toBe(readFileSync(LANG_GOLDEN, 'utf8'))
+    expect(body).toContain('på tyska och engelska')
+    expect(body).toContain('`/de/`')
+    expect(body).toContain('https://kund.se/en/privacy')
+    expect(body).toMatch(/tyska.*ingen integritetspolicy/)
+    expect(body).toContain('- `src/pages/en/contact.astro:5`: "Karta till kontoret"')
+    expect(body).toContain('uppdateras från 1.1.2 till 1.1.4')
+    expect(body).toContain('Ingen besökare får frågan igen')
+    expect(body).not.toMatch(/\{\{|\}\}/)
+    expect(body).not.toContain('SECRET-EVIDENCE-TEXT')
+  })
+
+  test('main already on the release: no update paragraph, and no CONSENT_VERSION lookup', async () => {
+    const dir = langDir()
+    await openPr(dir, opts(langFake(lockAt('1.1.4', NEW)), { consentVersionAt: () => null }))
+    const body = readFileSync(join(dir, '.rollout/pr-body-site-language.md'), 'utf8')
+    expect(body).not.toContain('uppdateras från')
+    expect(body).toContain('Ingen besökare får frågan igen')
+  })
+})

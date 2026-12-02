@@ -17,11 +17,16 @@ import { globToRegExp, type SiteFiles } from '../lib/site-files'
 import { aliasedAstroImports, astroImports } from '../lib/site-imports'
 import { importsOf, parseModule } from '../lib/ts-ast'
 import { isRoute, isSiteLang, languageOfRoute, routeOf } from '../detect/structure'
-import type { Edit, Report, SiteLang } from '../types'
+import type { Edit, Report, SiteLang, WirePlan } from '../types'
+import { applyEdits } from './engine'
 import { componentPath, type PackageComponent } from './markup'
 import { PRIVACY_JSON } from './privacy'
 
 export type LangPlan = { ok: true; edits: Edit[]; notes: string[] } | { ok: false; reasons: string[] }
+
+/** The site-language flow's branch (`run.ts lang`): a live banner gets the site's other languages. */
+export const LANG_BRANCH = 'site-language'
+export const LANG_COMMIT_MESSAGE = 'feat: samtyckesbannern på sajtens språk (astro-consent)'
 
 const COMPONENTS: PackageComponent[] = ['ConsentBanner', 'PrivacyLinks', 'ConsentEmbed', 'ConsentWidget']
 
@@ -258,4 +263,89 @@ export function overlaySite(files: SiteFiles, texts: ReadonlyMap<string, string>
     read: (path) => texts.get(path) ?? files.read(path),
     exists: (path) => texts.has(path) || files.exists(path),
   }
+}
+
+/**
+ * `plan` with `lang` folded in: `lang` are edits to the text `plan` produces (planLang on wire's
+ * output), `plan`'s are offsets into the files as they are. An insertion that falls inside text the
+ * plan inserts (a new `<ConsentBanner />`, a wrapped embed) goes into that edit's text; any other is
+ * moved to its offset in the file as it is. New files take theirs directly. The result applies to
+ * the original files like any plan, so the fonts and Sentry edits still compose with it.
+ */
+export function withLang(read: (path: string) => string, plan: Extract<WirePlan, { ok: true }>, lang: readonly Edit[]): Extract<WirePlan, { ok: true }> {
+  if (lang.length === 0) return plan
+  for (const e of lang) if (e.start !== e.end && plan.newFiles.every((f) => f.path !== e.file)) throw new Error(`withLang: ${e.target} is not an insertion`)
+  const newFiles = plan.newFiles.map((f) => {
+    const mine = lang.filter((e) => e.file === f.path)
+    return mine.length ? { ...f, text: applyEdits(f.text, mine) } : f
+  })
+  const edits = plan.edits.map((e) => ({ ...e }))
+  const added: Edit[] = []
+  for (const file of [...new Set(lang.map((e) => e.file))]) {
+    if (plan.newFiles.some((f) => f.path === file)) continue
+    // Edits in applyEdits' order: by start, an insert before a replace at one offset, else plan order.
+    const base = edits
+      .map((e, i) => ({ e, i }))
+      .filter(({ e }) => e.file === file)
+      .sort((a, b) => a.e.start - b.e.start || (a.e.end - a.e.start === 0 ? 0 : 1) - (b.e.end - b.e.start === 0 ? 0 : 1) || a.i - b.i)
+      .map(({ e }) => e)
+    const original = read(file)
+    // The later inserts, from the last back, so an earlier one's offset in a base text holds.
+    for (const l of lang.filter((e) => e.file === file).sort((a, b) => b.start - a.start)) {
+      let orig = 0
+      let post = 0
+      let placed = false
+      for (const e of base) {
+        const span = e.start - orig
+        if (l.start < post + span) {
+          added.push({ ...l, start: orig + (l.start - post), end: orig + (l.start - post) })
+          placed = true
+          break
+        }
+        post += span
+        const len = e.text.length
+        if (l.start <= post + len) {
+          const at = l.start - post
+          e.text = e.text.slice(0, at) + l.text + e.text.slice(at)
+          placed = true
+          break
+        }
+        post += len
+        orig = e.end
+      }
+      if (!placed) {
+        const at = orig + (l.start - post)
+        if (at > original.length) throw new Error(`withLang: ${l.target} is past the end of ${file}`)
+        added.push({ ...l, start: at, end: at })
+      }
+    }
+  }
+  return { ...plan, edits: [...edits, ...added], newFiles }
+}
+
+/**
+ * The package embed and widget tags that carry `lang` and a `title` the site wrote, for the PR body:
+ * the reviewer checks that the site's own text on those pages is in the page's language (verify
+ * does not read it).
+ */
+export function siteTextEmbeds(files: SiteFiles): { file: string; line: number; title: string }[] {
+  const out: { file: string; line: number; title: string }[] = []
+  const specs = new Set([componentPath('ConsentEmbed'), componentPath('ConsentWidget')])
+  for (const file of files.list('src/**/*.astro')) {
+    const text = files.read(file)
+    if (!text.includes('astro-consent/components/')) continue
+    let tree: ReturnType<typeof parseAstro>
+    try {
+      tree = parseAstro(text)
+    } catch {
+      continue
+    }
+    const names = new Set(importsOf(parseModule(tree.frontmatter?.text ?? '')).filter((i) => specs.has(i.from) && i.defaultName && !i.typeOnly).map((i) => i.defaultName!))
+    for (const tag of uses(tree.root)) {
+      if (!names.has(tag.name ?? '') || !tag.attributes.some((a) => a.name === 'lang')) continue
+      const title = tag.attributes.find((a) => a.name === 'title')
+      if (title) out.push({ file, line: lineOf(text, tag.start), title: title.kind === 'expression' ? `{${title.value}}` : title.value })
+    }
+  }
+  return out
 }

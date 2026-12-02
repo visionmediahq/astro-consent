@@ -411,13 +411,13 @@ describe('run.ts sentry: the bundle alone on sentry-selfhost', { timeout: 20_000
     expect(r.output).toContain('no Sentry CDN load to self-host (status none)')
   })
 
-  test('refused (exit 3) while another flow has an open PR or an unmerged branch; it asks about all three', async () => {
+  test('refused (exit 3) while another flow has an open PR or an unmerged branch; it asks about all four', async () => {
     const dir = liveDir()
     runDetect(dir, ['site-1218869363.se'])
     const asked: string[] = []
     const r = await runSentry(dir, { dryRun: false, bundle, openPrs: async (_r, b) => (asked.push(b), b === 'fonts-selfhost' ? ['https://github.com/visionmediahq/site/pull/7'] : []) })
     expect(r.code).toBe(3)
-    expect(asked).toEqual(['consent-banner', 'fonts-selfhost', 'astro-consent-update'])
+    expect(asked).toEqual(['consent-banner', 'fonts-selfhost', 'astro-consent-update', 'site-language'])
     expect(r.output).toContain('open fonts-selfhost PR https://github.com/visionmediahq/site/pull/7: merge or close it first, then detect and sentry again')
     git(dir, 'switch', '-q', '-c', 'consent-banner')
     writeFileSync(join(dir, 'x.txt'), 'x')

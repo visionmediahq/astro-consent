@@ -99,9 +99,9 @@ The English "Read more" and privacy link go to `policy_urls.en` in `privacy.json
 to `policy_urls.de`, else to `policy_url`. A stored choice does not depend on language: a choice made on an English page holds
 on a Swedish one, and `CONSENT_VERSION` is the same for both.
 
-Sites with English pages pass `lang` themselves for now (layout to `ConsentBanner` and
-`PrivacyLinks`; English pages to `ConsentEmbed` and `ConsentWidget`); automatic wiring by the
-rollout tool follows later.
+A site passes `lang` itself (layout to `ConsentBanner` and `PrivacyLinks`; English or German pages
+to `ConsentEmbed` and `ConsentWidget`), or lets the rollout tool wire it: `wire` does on a site
+with `/en` or `/de` pages, and `run.ts lang` on a site whose banner is live (see "Rollout tool").
 
 ## Components
 
@@ -357,6 +357,7 @@ npx tsx ci/rollout/run.ts fonts  <site dir> [--dry-run]   # Google Fonts alone, 
 npx tsx ci/rollout/run.ts fonts-files <site dir> --url <css/css2 url> [--entry <css file>] [--dry-run]   # files only, see below
 npx tsx ci/rollout/run.ts update <site dir>               # the lockfile on the latest release, branch astro-consent-update
 npx tsx ci/rollout/run.ts sentry <site dir> [--dry-run]   # Sentry's bundle alone, on branch sentry-selfhost
+npx tsx ci/rollout/run.ts lang   <site dir> [--dry-run]   # the banner in the site's other languages, branch site-language
 npx tsx ci/rollout/run.ts verify <site dir>
 npx tsx ci/rollout/run.ts verify --demo <dist dir>      # a built demo, no git/npm/Docker
 npx tsx ci/rollout/run.ts pr     <site dir> --shots-dir <path> --shots-base <url> [--issue <url>]...
@@ -380,9 +381,10 @@ npx tsx ci/rollout/run.ts help
   Google Fonts commit alone, for a site whose banner is live. `astro-consent-update` (from
   `update`): the site's lockfile on the latest release, for a site whose banner is live.
   `sentry-selfhost` (from `sentry`): the Sentry bundle commit alone, for a site whose banner is
-  live. Each flow has its PR title and body (`pr-body.sv.md`, `pr-body.fonts.sv.md`,
-  `pr-body.update.sv.md`, `pr-body.sentry.sv.md`) and its verify steps. One flow at a time per
-  site: `wire`, `fonts`, `update` and `sentry` each refuse while origin has a branch of any other
+  live. `site-language` (from `lang`): the site's other languages for a site whose banner is live
+  (below). Each flow has its PR title and body (`pr-body.sv.md`, `pr-body.fonts.sv.md`,
+  `pr-body.update.sv.md`, `pr-body.sentry.sv.md`, `pr-body.lang.sv.md`) and its verify steps. One flow at a time per
+  site: `wire`, `fonts`, `update`, `sentry` and `lang` each refuse while origin has a branch of any other
   flow that main does not contain or an open PR from one, and `pr` and `merge` refuse the same
   (`others` in `FLOWS`).
 - **Updating a live site (`update`).** A site does not upgrade on its own: its `package.json`
@@ -404,6 +406,31 @@ npx tsx ci/rollout/run.ts help
   when every visitor will be asked again; `pr` refuses when that cannot be read. Do not update a
   site with an open `fonts-selfhost` PR: that PR's verify requires main's lockfile, so the update
   waits until it is merged.
+- **Languages (#156).** `detect` records `report.languages`: the codes of the site's routes under
+  another language's folder (`/en`, `/en/…`, `/de/…`; `src/pages/en.astro` counts), whether
+  `astro.config` has an `i18n` key, and per language the package speaks (`en`, `de`) its policy page,
+  ranked like `policyPage` over that folder's routes (German also by `datenschutz…`). `wire` and
+  `lang` then edit the package's tags in place (`ci/rollout/wire/lang.ts`): a tag in a page under
+  `/en/` or `/de/` gets `lang="en"` or `lang="de"`; a tag in a layout, footer or component gets
+  `lang={lang}` when the file declares `lang` (from `Astro.props` or a frontmatter `const`/`let`)
+  and pages of another language render it, the literal when only one language's pages render it, and
+  nothing when only Swedish pages do; anything else is refused with the file named (needs-human).
+  A site with Astro's `i18n` gets no tag edits (the components read `Astro.currentLocale`).
+  `privacy.json` gains `policy_urls.<lang>` (`https://<first domain><policy page>`) where the
+  language has a policy page, inserted in place; a language without one is noted and links to
+  `policy_url`. `wire` applies this to its own output, so a multilingual site gets its languages in
+  the banner PR. `lang <site dir> [--dry-run]` does it for a live site on branch `site-language`
+  from origin/main: the edits, plus the release (`npm install --package-lock-only` as `update`
+  does) when main is behind it, one commit (`feat: samtyckesbannern på sajtens språk
+  (astro-consent)`). Refused (exit 3, nothing written) without English or German pages, without the
+  package on main, while another flow is open, while main loads Sentry from a CDN, when a tag
+  cannot be wired, when there is nothing to do, or when the install changes the lockfile beyond
+  the package (rolled back). Verify step 1 on `site-language` allows only `package.json`,
+  `package-lock.json`, `src/data/privacy.json` and `.astro` files, and the package not moved down.
+  The PR body names the languages, the policy links and every embed tag with `lang` and a `title`
+  the site wrote, which verify does not read. Not followed: `.md`/`.mdx` pages' `layout:` and
+  imports through path aliases (a component no page renders through a relative import is refused
+  when the site has aliases).
 - **State** lives in `<site dir>/.rollout/`: `report.json`, and per flow `verify.json`,
   `pushed.txt`, `evidence/`, `shots/`, `pr-body.md`, `live-baseline.txt`,
   `live-baseline-hosts.json`, `apps.json` and `live-<mode>.json`. `consent-banner` uses exactly

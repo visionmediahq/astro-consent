@@ -7,6 +7,9 @@
 //                         banner is already live
 //   sentry-selfhost       sentry: Sentry's bundle self-hosted alone (#93), for a site whose banner is
 //                         already live
+//   site-language         lang: the banner, placeholders and links in the site's other languages (#156),
+//                         for a site whose banner is already live: `lang` on the existing tags,
+//                         policy_urls in privacy.json, and the latest release when main is behind
 //
 // verify, pr, merge and live read the clone's current branch and refuse one that is not here.
 // consent-banner keeps the state names it always had in .rollout/ (`verify.json`, `pushed.txt`,
@@ -16,6 +19,7 @@ import { join } from 'node:path'
 import { type Exec, tail } from './lib/exec'
 import { FONTS_BRANCH, FONTS_CSS } from './wire/fonts'
 import { BRANCH } from './wire/index'
+import { LANG_BRANCH } from './wire/lang'
 import { SENTRY_BRANCH } from './wire/sentry'
 import { UPDATE_BRANCH } from './wire/update'
 
@@ -23,7 +27,7 @@ import { UPDATE_BRANCH } from './wire/update'
 export const STEPS = ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'fonts', 'docker'] as const
 export type StepName = (typeof STEPS)[number]
 
-export type FlowBranch = typeof BRANCH | typeof FONTS_BRANCH | typeof UPDATE_BRANCH | typeof SENTRY_BRANCH
+export type FlowBranch = typeof BRANCH | typeof FONTS_BRANCH | typeof UPDATE_BRANCH | typeof SENTRY_BRANCH | typeof LANG_BRANCH
 
 export interface Flow {
   branch: FlowBranch
@@ -58,7 +62,7 @@ export const FLOWS: Record<FlowBranch, Flow> = {
     template: join(import.meta.dirname, 'pr-body.sv.md'),
     steps: ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'docker'],
     skipWhy: 'no self-hosted fonts on the branch (no src/styles/fonts.css from this tool)',
-    others: [FONTS_BRANCH, UPDATE_BRANCH, SENTRY_BRANCH],
+    others: [FONTS_BRANCH, UPDATE_BRANCH, SENTRY_BRANCH, LANG_BRANCH],
     selfHosting: false,
   },
   'fonts-selfhost': {
@@ -68,7 +72,7 @@ export const FLOWS: Record<FlowBranch, Flow> = {
     template: join(import.meta.dirname, 'pr-body.fonts.sv.md'),
     steps: ['lockfile', 'build', 'requests', 'clip', 'screenshots', 'fonts', 'docker'],
     skipWhy: 'banner-only check: not run on fonts-selfhost (the banner is already live)',
-    others: [BRANCH, UPDATE_BRANCH, SENTRY_BRANCH],
+    others: [BRANCH, UPDATE_BRANCH, SENTRY_BRANCH, LANG_BRANCH],
     selfHosting: true,
   },
   'astro-consent-update': {
@@ -80,7 +84,7 @@ export const FLOWS: Record<FlowBranch, Flow> = {
     // The banner, its texts and its styles change with the package: every banner step runs.
     steps: ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'docker'],
     skipWhy: 'no self-hosted fonts on the branch (no src/styles/fonts.css from this tool)',
-    others: [BRANCH, FONTS_BRANCH, SENTRY_BRANCH],
+    others: [BRANCH, FONTS_BRANCH, SENTRY_BRANCH, LANG_BRANCH],
     selfHosting: false,
   },
   'sentry-selfhost': {
@@ -92,8 +96,19 @@ export const FLOWS: Record<FlowBranch, Flow> = {
     // Step 2 checks the committed bundle and the source (checks/sentry.ts); fonts run when main self-hosts them.
     steps: ['lockfile', 'build', 'requests', 'clip', 'screenshots', 'docker'],
     skipWhy: 'not run on sentry-selfhost (the banner is already live and the bundle changes nothing visible)',
-    others: [BRANCH, FONTS_BRANCH, UPDATE_BRANCH],
+    others: [BRANCH, FONTS_BRANCH, UPDATE_BRANCH, LANG_BRANCH],
     selfHosting: true,
+  },
+  'site-language': {
+    branch: LANG_BRANCH,
+    title: 'Samtyckesbannern på sajtens språk',
+    ownTitles: ['Samtyckesbannern på sajtens språk'],
+    template: join(import.meta.dirname, 'pr-body.lang.sv.md'),
+    // The banner's text and wording change on the other language's pages: every banner step runs.
+    steps: ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'docker'],
+    skipWhy: 'no self-hosted fonts on the branch (no src/styles/fonts.css from this tool)',
+    others: [BRANCH, FONTS_BRANCH, UPDATE_BRANCH, SENTRY_BRANCH],
+    selfHosting: false,
   },
 }
 

@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest'
 import { globToRegExp, type SiteFiles } from '../../../ci/rollout/lib/site-files'
 import { applyEdits } from '../../../ci/rollout/wire/engine'
-import { planLang } from '../../../ci/rollout/wire/lang'
+import { planLang, withLang } from '../../../ci/rollout/wire/lang'
 import type { LanguagesInfo, Report } from '../../../ci/rollout/types'
 
 function memSite(files: Record<string, string>): SiteFiles {
@@ -206,5 +206,37 @@ describe('planLang (#156)', () => {
   test('a file that does not parse is refused', () => {
     const plan = planLang(memSite({ ...site(), 'src/components/Broken.astro': `---\n${EMBED}\nconst x = {\n---\n<ConsentEmbed service="youtube" />` }), report())
     expect(plan.ok ? [] : plan.reasons[0]).toMatch(/^src\/components\/Broken\.astro: does not parse/)
+  })
+})
+
+describe('withLang: planLang on wire output, folded into the wire plan (#156)', () => {
+  test('inserts inside new text go into that edit; others move to their original offset; new files take theirs', () => {
+    const original = 'abc<X a="1">def</X>ghi'
+    const plan = {
+      ok: true as const,
+      edits: [
+        { file: 'f', start: 3, end: 3, text: '<New />', target: 'new' },
+        { file: 'f', start: 12, end: 15, text: 'DEF', target: 'replace' },
+      ],
+      newFiles: [{ path: 'n.json', text: '{}' }],
+      skipped: [],
+    }
+    const after = applyEdits(original, plan.edits)
+    expect(after).toBe('abc<New /><X a="1">DEF</X>ghi')
+    // Into the new tag, after an original attribute, right before the replaced text, and into a new file.
+    const lang = [
+      { file: 'f', start: after.indexOf(' />'), end: after.indexOf(' />'), text: ' lang={lang}', target: 'a' },
+      { file: 'f', start: after.indexOf('">') + 1, end: after.indexOf('">') + 1, text: ' lang="en"', target: 'b' },
+      { file: 'f', start: after.indexOf('DEF'), end: after.indexOf('DEF'), text: '!', target: 'c' },
+      { file: 'g', start: 1, end: 1, text: '+', target: 'd' },
+      { file: 'n.json', start: 1, end: 1, text: '"x":1', target: 'e' },
+    ]
+    const read = (p: string) => (p === 'f' ? original : 'xyz')
+    const folded = withLang(read, plan, lang)
+    const filesOf = (p: typeof folded) => Object.fromEntries(['f', 'g'].map((f) => [f, applyEdits(read(f), p.edits.filter((e) => e.file === f))]))
+    expect(filesOf(folded)).toEqual({ f: applyEdits(after, lang.filter((e) => e.file === 'f')), g: 'x+yz' })
+    expect(folded.newFiles).toEqual([{ path: 'n.json', text: '{"x":1}' }])
+    // The wire plan itself is untouched.
+    expect(plan.edits[0]!.text).toBe('<New />')
   })
 })

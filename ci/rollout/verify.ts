@@ -5,7 +5,9 @@
 // fonts-selfhost with the branch in each name: evidence-fonts-selfhost/, verify-fonts-selfhost.json).
 //
 //   1 lockfile    npm ci in both; package-lock diff against main within the allowlist, and
-//                 `npm ls astro vite @tailwindcss/vite` the same on both sides. fonts-selfhost and
+//                 `npm ls astro vite @tailwindcss/vite` the same on both sides. astro-consent-update:
+//                 only the two package files changed, the package moved up; site-language: those,
+//                 src/data/privacy.json and .astro files, the package not moved down. fonts-selfhost and
 //                 sentry-selfhost: package.json and package-lock.json exactly main's, and only the
 //                 fonts' (or the Sentry bundle's) files changed
 //   2 build       npm run build on the branch; on consent-banner, every daisyUI part the banner
@@ -81,6 +83,8 @@ import type { ServiceSlug } from '../../src/services'
 import { CHROME_UA, FONTS_CSS, FONTS_DIR, type FontFetch, httpFetch } from './wire/fonts'
 import { SENTRY_BRANCH } from './wire/sentry'
 import { compareVersions, installedOf, UPDATE_BRANCH } from './wire/update'
+import { LANG_BRANCH } from './wire/lang'
+import { PRIVACY_JSON } from './wire/privacy'
 import { type Face, parseCss2 } from './wire/fonts-css'
 
 export type { Exec } from './lib/exec'
@@ -654,16 +658,19 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
         pkgChanges = [`could not compare package.json with origin/main: ${(e as Error).message}`]
       }
       const update = BRANCH === UPDATE_BRANCH
+      // site-language (#156): the tags and privacy.json, and the install when main was behind.
+      const language = BRANCH === LANG_BRANCH
       lines.push(
-        `package.json, main → branch: ${pkgChanges.length ? 'CHANGED beyond the package' : update ? `only the ${PKG} spec changed` : `only ${PKG} added`}`,
+        `package.json, main → branch: ${pkgChanges.length ? 'CHANGED beyond the package' : update || language ? `only the ${PKG} spec changed` : `only ${PKG} added`}`,
         ...pkgChanges.map((l) => `  UNKNOWN ${l}`),
       )
       // The update commit is the install alone: the two package files, the package moved up.
       let updateOk = true
-      if (update) {
+      if (update || language) {
         const diff = await git('diff', '--name-only', 'origin/main...HEAD')
         const changed = diff.out.split('\n').filter(Boolean)
-        const extra = changed.filter((p) => p !== 'package.json' && p !== 'package-lock.json')
+        const allowed = (p: string): boolean => p === 'package.json' || p === 'package-lock.json' || (language && (p === PRIVACY_JSON || p.endsWith('.astro')))
+        const extra = changed.filter((p) => !allowed(p))
         let from: string | null = null
         let to: string | null = null
         try {
@@ -672,11 +679,14 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
         } catch {
           // reported as (none) below
         }
-        const up = from !== null && to !== null && compareVersions(to, from) > 0
+        const order = from !== null && to !== null ? compareVersions(to, from) : null
+        // The language flow installs only when main is behind the release: the same version is fine there.
+        const up = order !== null && (order > 0 || (language && order === 0))
+        const own = language ? 'package.json, package-lock.json, src/data/privacy.json and .astro files' : 'package.json and package-lock.json'
         lines.push(
-          `changed files (${changed.length}): ${diff.code === 0 ? (extra.length ? 'NOT ONLY package.json AND package-lock.json' : 'only package.json and package-lock.json') : 'git diff failed'}`,
+          `changed files (${changed.length}): ${diff.code === 0 ? (extra.length ? `NOT ONLY ${own.replace(' and ', ' AND ')}` : `only ${own}`) : 'git diff failed'}`,
           ...extra.map((p) => `  UNKNOWN ${p}`),
-          `${PKG} on main → branch: ${from ?? '(none)'} → ${to ?? '(none)'}${up ? '' : ': NOT AN UPDATE'}`,
+          `${PKG} on main → branch: ${from ?? '(none)'} → ${to ?? '(none)'}${up ? (order === 0 ? ' (not installed)' : '') : language && order !== null ? ': DOWN' : ': NOT AN UPDATE'}`,
         )
         updateOk = diff.code === 0 && extra.length === 0 && up
       }
