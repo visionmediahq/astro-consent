@@ -473,13 +473,16 @@ describe('verify', () => {
     expect(evidence(dir, '5-clip.txt')).toContain('/ 360px button "OK" 44px in 326px CLIPPED (covered by another element)')
   })
 
-  test('step 5: an embed button cut off by an overflow:hidden ancestor fails and says so (#43)', async () => {
+  test('step 5: an embed button cut off by an ancestor fails and names the clipped part (#43, #32)', async () => {
     const dir = siteDir()
-    const cut: ClipResult = { path: '/kontakt/', width: 360, kind: 'button', button: 'Visa Google Maps', w: 150, boxW: 326, over: false, out: false, covered: false, cut: true, clipped: true }
-    const f = fake({ checks: { clip: async () => [cut] } })
+    const cut: ClipResult = { path: '/kontakt/', width: 360, kind: 'button', button: 'Visa Google Maps', w: 150, boxW: 326, over: false, out: false, covered: false, cut: true, cutAt: '"Visa Google Maps" bottom 42px by div.m (overflow: hidden)', clipped: true }
+    const bare: ClipResult = { ...cut, path: '/om/', cutAt: undefined }
+    const f = fake({ checks: { clip: async () => [cut, bare] } })
     const result = await verify(dir, report(), { deps: f.deps })
     expect(result.steps.at(-1)).toMatchObject({ step: 5, pass: false })
-    expect(evidence(dir, '5-clip.txt')).toContain('/kontakt/ 360px button "Visa Google Maps" 150px in 326px CLIPPED (cut off by an overflow:hidden ancestor)')
+    const text = evidence(dir, '5-clip.txt')
+    expect(text).toContain('/kontakt/ 360px button "Visa Google Maps" 150px in 326px CLIPPED (cut off: "Visa Google Maps" bottom 42px by div.m (overflow: hidden))')
+    expect(text).toContain('/om/ 360px button "Visa Google Maps" 150px in 326px CLIPPED (cut off: by an ancestor)')
   })
 
   test('step 5: a banner control with no border fails and names the likely cause (#115)', async () => {

@@ -18,7 +18,7 @@
 //                 #93) before consent and logs no console error main didn't; a registry request on
 //                 a page detect didn't know is a detect miss
 //   4 consent-paths  Visa / Visa alltid / Neka on every page with an embed
-//   5 clip        no banner or embed button clipped or cut off by an overflow:hidden ancestor, no
+//   5 clip        no banner or embed button clipped or cut off by an ancestor (overflow, clip-path), no
 //                 banner button covered, every daisyUI switch, badge and checkbox in the banner's
 //                 settings view and the placeholders with a border and switches and checkboxes not
 //                 shrunk to a sliver (#115), no page wider than
@@ -820,7 +820,7 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
       for (const r of rows) {
         const onMain = r.kind === 'page' && r.clipped ? mainW.get(`${r.path} ${r.width}`) : undefined
         if (onMain !== undefined && onMain >= r.w) r.clipped = false
-        const why = `${r.over ? ' (text overflows)' : ''}${r.out ? ' (sticks out)' : ''}${r.covered ? ' (covered by another element)' : ''}${r.cut ? ' (cut off by an overflow:hidden ancestor)' : ''}`
+        const why = `${r.over ? ' (text overflows)' : ''}${r.out ? ' (sticks out)' : ''}${r.covered ? ' (covered by another element)' : ''}${r.cut ? ` (cut off: ${r.cutAt ?? 'by an ancestor'})` : ''}`
         const main = onMain === undefined ? '' : r.clipped ? ` (main ${onMain}px)` : ` (main ${onMain}px too: not the banner)`
         if (r.kind === 'control') {
           const verdict = r.bare

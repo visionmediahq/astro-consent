@@ -476,6 +476,11 @@ npx tsx ci/rollout/run.ts help
   go quiet. A looping background video, polling or a websocket never lets it, so the checks carry on.
 - `verify` step 5 also hit-tests every visible banner button at each width: if something else is on
   top of it (a site's fixed mobile call bar), the button is reported as covered.
+- `verify` step 5 also reports a banner or embed button (with the embed's "Visa alltid" and "Öppna
+  i") that an ancestor cuts off, and which part: every ancestor with `overflow: hidden`/`clip` or
+  `contain: paint` on its containing-block chain (an axis that scrolls is not counted), and every
+  ancestor with a `clip-path`. An `inset()` clip-path is measured; other shapes are hit-tested, so
+  only what is inside the viewport is seen.
 - `verify` step 5 also compares the computed `scrollbar-color`, `scrollbar-width`,
   `scrollbar-gutter` and `background-color` of `html`, and `body`'s background, on `/` with main. Any
   difference fails: it shows on every page, and the screenshots cannot show a scrollbar (a client site).

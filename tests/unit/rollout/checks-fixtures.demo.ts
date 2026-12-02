@@ -255,6 +255,15 @@ const FIXTURES: Record<string, string> = {
   cutokx: page(`<style>html,body{height:100%}body{overflow-x:hidden}</style><div style="height:900px"></div>${cutPlaceholder('m')}`),
   // The button fits, but the row's "Visa alltid" and "Öppna" wrap below the box's edge.
   cutrow: page(`<style>.m{height:300px;overflow:hidden}</style><div class="m"><div data-consent-embed="google-maps"><p style="height:270px;margin:0">Google Maps</p><button data-load>Visa</button><br><label><input type="checkbox" data-remember> Visa alltid</label><br><a data-open href="${MAPS}">Öppna</a></div></div>`),
+  // #32: clipping by an ancestor that is not overflow: hidden on the embed's own parent. A clipping
+  // wrapper (clip-path inset, and a shape that is sampled); a fixed banner in an overflow:hidden
+  // wrapper that is its containing block (transform). Controls: the same wrapper without transform,
+  // and an absolute placeholder whose containing block is outside the overflow:hidden box, escape it.
+  clippath: page(`<style>.cp{clip-path:inset(0 0 60px 0)}</style>${cutPlaceholder('cp')}`),
+  clipcircle: page(`<style>.cc{clip-path:circle(120px at 50% 120px)}</style>${cutPlaceholder('cc')}`),
+  bannerclip: page(`<div style="overflow:hidden;height:20px;transform:translateZ(0)">${banner('position:fixed;top:0;left:0;right:0;background:#fff;padding:8px')}</div>`),
+  bannerescape: page(`<div style="overflow:hidden;height:20px">${banner('position:fixed;top:0;left:0;right:0;background:#fff;padding:8px')}</div>`),
+  absescape: page(`<div style="position:relative;height:600px"><div style="overflow:hidden;height:100px"><div style="position:absolute;top:0;left:0;right:0">${cutPlaceholder('x')}</div></div></div>`),
   // #122 (a client site): a ruled texture, a repeating currentColor line on a z-index -1 ::before at
   // opacity 0.018 in an isolated footer, is composited onto the background instead of giving up.
   faintlines: page(`<style>.textured{position:relative;isolation:isolate;background:#16110f;color:#f7f4f3;padding:24px}.textured::before{content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;background-image:repeating-linear-gradient(180deg,currentColor 0,currentColor 1px,transparent 1px,transparent 34px);opacity:.018}</style><footer class="textured"><div data-privacy-links><button data-consent-open style="color:inherit;background:none;border:0">Cookie-inställningar</button> <a href="/integritet" style="color:inherit">Integritetspolicy</a></div></footer>`),
@@ -431,6 +440,23 @@ try {
   {
     const rows = await checkClip(browser, BASE, ['/cutrow/'], [360])
     expect(rows.some((r) => r.button === 'Visa' && r.cut), '/cutrow/ the Visa row cut off below the button', rows)
+  }
+  {
+    const rows = await checkClip(browser, BASE, ['/clippath/'], [360])
+    const visa = rows.find((r) => r.button === 'Visa')
+    expect(!!visa?.cut && /bottom \d+px/.test(visa.cutAt ?? '') && /clip-path/.test(visa.cutAt ?? ''), '/clippath/ Visa cut off by an ancestor clip-path inset, the clipped part reported (#32)', rows)
+  }
+  {
+    const rows = await checkClip(browser, BASE, ['/clipcircle/'], [360])
+    expect(rows.some((r) => r.button === 'Visa' && r.cut && /clip-path/.test(r.cutAt ?? '')), '/clipcircle/ Visa outside an ancestor clip-path circle (#32)', rows)
+  }
+  {
+    const rows = await checkClip(browser, BASE, ['/bannerclip/'], [360])
+    expect(rows.some((r) => r.button === 'Neka' && r.cut && /bottom \d+px .*overflow/.test(r.cutAt ?? '')), '/bannerclip/ a fixed banner cut by the overflow:hidden wrapper that contains it (#32)', rows)
+  }
+  {
+    const rows = await checkClip(browser, BASE, ['/bannerescape/', '/absescape/'], [360])
+    expect(rows.every((r) => !r.cut), '/bannerescape/ /absescape/ an overflow:hidden box that is not the containing block does not clip (#32)', rows)
   }
   {
     const rows = await checkClip(browser, BASE, ['/cutok/', '/cutokx/'], [360])

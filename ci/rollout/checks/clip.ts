@@ -1,6 +1,6 @@
 // Clipped buttons (spec C3 step 5), ported from the pilot kit's clip.ts. The pilot checked the
 // embed's "Visa" at 320/360/375 px; this checks every visible banner and embed button, plus 1280,
-// and that no overflow:hidden ancestor cuts an embed button off.
+// and that no clipping ancestor (overflow, contain: paint, clip-path) cuts one off.
 import type { Browser } from '@playwright/test'
 import { freshPage, gotoPage } from './requests'
 
@@ -28,12 +28,19 @@ export interface ClipResult {
    */
   covered: boolean
   /**
-   * An embed button, or the rest of its row ("Visa alltid", the open link), that an ancestor with
-   * `overflow: hidden` or `clip` cuts off, wholly or in part, on the axis it hides (site 1239527674,
-   * #43: a map parent 300px tall on phones hid "Visa" below its edge). An axis that scrolls is not
-   * counted: the visitor can scroll to the button.
+   * A banner or embed button, or the rest of an embed button's row ("Visa alltid", the open link),
+   * that an ancestor cuts off, wholly or in part (site 1239527674, #43: a map parent 300px tall on
+   * phones hid "Visa" below its edge). Every ancestor up to the viewport counts (#32): one with
+   * `overflow: hidden` or `clip` (on the axis it hides; an axis that scrolls is not counted, the
+   * visitor can scroll to the button) or `contain: paint`, only when it is on the element's
+   * containing-block chain (a fixed banner escapes an overflow:hidden wrapper unless the wrapper has a
+   * transform); and one with a `clip-path`, which clips every descendant. The visible box is the
+   * intersection of them all. An `inset()` clip-path is measured; any other shape is hit-tested at
+   * five points with and without it, so only the part inside the viewport is seen.
    */
   cut: boolean
+  /** For a cut row: the clipped part, e.g. '"Visa" bottom 42px by div.m (overflow: hidden)'. */
+  cutAt?: string
   /** Control rows: the computed top border, e.g. '1px solid'. */
   border?: string
   /** Control rows: the rendered height, rounded px (`w` is the width). */
@@ -53,8 +60,94 @@ export interface ClipResult {
   clipped: boolean
 }
 
+// #32: what clips `parts` (elements) on their way up to the viewport. Returns one description per
+// clipped part, '"Visa" bottom 42px by div.m (overflow: hidden)', or none. A string for the page.
+const CUT = `(parts) => {
+  const name = (a) => a.tagName.toLowerCase() + (a.id ? '#' + a.id : '') + [...a.classList].slice(0, 2).map((c) => '.' + c).join('')
+  const label = (el) => '"' + (el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 30) + '"'
+  const hides = (o) => o === 'hidden' || o === 'clip'
+  const paints = (s) => /paint|strict|content/.test(s.contain) || s.contentVisibility === 'auto' || s.contentVisibility === 'hidden'
+  // What makes an element the containing block of a fixed (and so also an absolute) descendant.
+  const holdsFixed = (s) => s.transform !== 'none' || s.translate !== 'none' || s.rotate !== 'none' || s.scale !== 'none' ||
+    s.perspective !== 'none' || s.filter !== 'none' || (s.backdropFilter || 'none') !== 'none' || /layout/.test(s.contain) || paints(s) ||
+    /transform|translate|rotate|scale|perspective|filter/.test(s.willChange) || (s.containerType || 'normal') !== 'normal'
+  // overflow on body goes to the viewport when html's is visible: body clips nothing then.
+  const rootStyle = getComputedStyle(document.documentElement)
+  const bodyToViewport = rootStyle.overflowX === 'visible' && rootStyle.overflowY === 'visible'
+  const inViewport = (x, y) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight
+  const out = []
+  for (const el of parts) {
+    const p = el.getBoundingClientRect()
+    // The visible box so far, and what set each of its edges.
+    const v = { top: -Infinity, bottom: Infinity, left: -Infinity, right: Infinity }
+    const by = {}
+    const edge = (side, value, why) => {
+      const tighter = side === 'top' || side === 'left' ? value > v[side] : value < v[side]
+      if (tighter) { v[side] = value; by[side] = why }
+    }
+    let sampled = null
+    let pos = getComputedStyle(el).position
+    for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      const s = getComputedStyle(a)
+      const r = a.getBoundingClientRect()
+      const pad = { left: r.left + a.clientLeft, top: r.top + a.clientTop, right: r.left + a.clientLeft + a.clientWidth, bottom: r.top + a.clientTop + a.clientHeight }
+      // clip-path clips every descendant, whatever its containing block.
+      if (s.clipPath && s.clipPath !== 'none') {
+        const why = name(a) + ' (clip-path: ' + s.clipPath.slice(0, 40) + ')'
+        const m = /^inset\\(([^)]*)\\)\\s*(border-box|padding-box)?$/.exec(s.clipPath)
+        const t = m ? m[1].split(' round ')[0].trim().split(/\\s+/) : []
+        const box = m && m[2] === 'padding-box' ? pad : r
+        const len = (x, size) => (x.endsWith('%') ? (parseFloat(x) / 100) * size : x.endsWith('px') || x === '0' ? parseFloat(x) : NaN)
+        const w = box.right - box.left
+        const h = box.bottom - box.top
+        const [T, R, B, L] = [t[0], t[1] ?? t[0], t[2] ?? t[0], t[3] ?? t[1] ?? t[0]].map((x, i) => (x === undefined ? NaN : len(x, i % 2 ? w : h)))
+        if (m && [T, R, B, L].every(Number.isFinite)) {
+          edge('top', box.top + T, why)
+          edge('right', box.right - R, why)
+          edge('bottom', box.bottom - B, why)
+          edge('left', box.left + L, why)
+        } else if (!sampled) {
+          // Another shape: hit-test the part with and without the clip-path.
+          const points = [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]]
+            .map(([fx, fy]) => [p.left + p.width * fx, p.top + p.height * fy]).filter(([x, y]) => inViewport(x, y))
+          const hits = () => points.map(([x, y]) => { const hit = document.elementFromPoint(x, y); return !!hit && el.contains(hit) })
+          const clipped = hits()
+          const old = [a.style.getPropertyValue('clip-path'), a.style.getPropertyPriority('clip-path')]
+          a.style.setProperty('clip-path', 'none', 'important')
+          const free = hits()
+          a.style.setProperty('clip-path', old[0], old[1])
+          const lost = free.filter((f, i) => f && !clipped[i]).length
+          if (lost) sampled = 'at ' + lost + ' of ' + points.length + ' points by ' + why
+        }
+      }
+      // overflow and contain: paint only clip what the element's containing-block chain passes through.
+      const contains = pos === 'fixed' ? holdsFixed(s) : pos === 'absolute' ? s.position !== 'static' || holdsFixed(s) : true
+      if (!contains) continue
+      pos = s.position
+      if (a === document.body && bodyToViewport) continue
+      // Per axis: overflow-x: hidden makes overflow-y auto, which scrolls.
+      const x = hides(s.overflowX) || paints(s)
+      const y = hides(s.overflowY) || paints(s)
+      if (!x && !y) continue
+      const why = name(a) + (hides(s.overflowX) || hides(s.overflowY) ? ' (overflow: ' + (y ? s.overflowY : s.overflowX) + ')' : ' (contain: paint)')
+      if (y) { edge('top', pad.top, why); edge('bottom', pad.bottom, why) }
+      if (x) { edge('left', pad.left, why); edge('right', pad.right, why) }
+    }
+    const lost = [
+      ['top', v.top - p.top],
+      ['bottom', p.bottom - v.bottom],
+      ['left', v.left - p.left],
+      ['right', p.right - v.right],
+    ].filter(([, n]) => n > 1).map(([side, n]) => side + ' ' + Math.round(Math.min(n, side === 'top' || side === 'bottom' ? p.height : p.width)) + 'px by ' + by[side])
+    if (sampled) lost.push(sampled)
+    if (lost.length) out.push(label(el) + ' ' + lost.join(', '))
+  }
+  return out
+}`
+
 // Passed as a string: tsx adds __name helpers to functions, which don't exist in the page.
 const MEASURE = `(() => {
+  const cutOf = ${CUT}
   const rows = [{
     kind: 'page',
     button: '(page)',
@@ -81,26 +174,12 @@ const MEASURE = `(() => {
         const hit = document.elementFromPoint(bb.left + bb.width * fx, bb.top + bb.height * fy)
         return !hit || !b.contains(hit)
       }),
-      cut: !!b.closest('[data-consent-embed]') && (() => {
-        // The button and the rest of its row: "Visa alltid" and the open link can wrap below it.
+      ...(() => {
+        // An embed button with the rest of its row: "Visa alltid" and the open link can wrap below it.
         const embed = b.closest('[data-consent-embed]')
-        const parts = [b, embed.querySelector('[data-remember]')?.closest('label'), embed.querySelector('a[data-open]')]
-          .filter((el) => el && el.offsetParent)
-          .map((el) => el.getBoundingClientRect())
-        const hides = (o) => o === 'hidden' || o === 'clip'
-        for (let a = b.parentElement; a && a !== document.documentElement; a = a.parentElement) {
-          const s = getComputedStyle(a)
-          // Per axis: overflow-x: hidden makes overflow-y auto, which scrolls.
-          const x = hides(s.overflowX)
-          const y = hides(s.overflowY)
-          if (!x && !y) continue
-          const r = a.getBoundingClientRect()
-          for (const p of parts) {
-            if (y && (p.top < r.top - 1 || p.bottom > r.bottom + 1)) return true
-            if (x && (p.left < r.left - 1 || p.right > r.right + 1)) return true
-          }
-        }
-        return false
+        const parts = embed ? [b, embed.querySelector('[data-remember]')?.closest('label'), embed.querySelector('a[data-open]')] : [b]
+        const cut = cutOf(parts.filter((el) => el && el.offsetParent))
+        return cut.length ? { cut: true, cutAt: cut.join('; ') } : { cut: false }
       })(),
     })
   }
