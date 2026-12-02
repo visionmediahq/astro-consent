@@ -17,7 +17,8 @@
 // - an iframe that fills a parent holding only it and sized only by an aspect class (#65,
 //   site 1218955344: `aspect-video`) replaces that parent: `<ConsentEmbed … aspect="16 / 9">`, inside
 //   the parent's element with its other classes and attributes if it has any; the embed's own box
-//   grows with the placeholder where `grid h-full` inside the aspect box clipped it on phones;
+//   grows with the placeholder where `grid h-full` inside the aspect box clipped it on phones. An
+//   inline `style="aspect-ratio: 16/9"` instead of the class does the same (#90 §3);
 // - otherwise the classes go on the wrapper as they are and the component keeps its own aspect.
 // A grid wrapper keeps the iframe's other classes (Ruling 30); a scoped rule for one of them that sets
 // a `display` other than grid/none or a height that is not definite would beat `grid` or the height
@@ -423,6 +424,8 @@ interface Box {
   ratio?: string
   /** #65: the aspect-class parent the embed replaces; `classes` are what stays on its element. */
   replace?: AstroNode
+  /** #90 §3: the replaced parent's inline style without its `aspect-ratio`; null drops the attribute. */
+  style?: string | null
 }
 
 const POSITION_CLASS = /^(?:static|relative|absolute|fixed|sticky)$/
@@ -528,27 +531,45 @@ const DROPPED_IFRAME_STYLE = new Set(['position', 'inset', 'top', 'left', 'width
 /**
  * #65 (site 1218955344): an iframe that fills a parent holding only it and sized only by an aspect
  * class, with nothing on the iframe that the embed would lose: the embed replaces the parent with
- * the class's ratio. Null when the parent has anything else that sizes it (another aspect, height,
- * min/max-height or display class, an inline or scoped rule for it) or the iframe has a class other
- * than its size, position, border and filter utilities, or another inline style.
+ * the class's ratio. #90 §3 (site 1243572695): an inline `aspect-ratio` with a plain ratio, and no
+ * aspect class, does the same; the parent keeps the rest of its inline style. Null when the parent
+ * has anything else that sizes it (another aspect, height, min/max-height or display class, an
+ * inline or scoped rule for it) or the iframe has a class other than its size, position, border and
+ * filter utilities, or another inline style.
  */
 function aspectParentBox(node: AstroNode, parent: AstroNode, rules: CssRule[], classes: string[], text: string): Box | null {
   if (parent.type !== 'element' || parent.name === 'span') return null
   if (!onlyChild(parent, node, text)) return null
   const written = classList(parent)
-  const aspects = (written ?? []).filter((c) => ASPECT_CLASS.test(c))
-  if (written === null || aspects.length !== 1) return null
+  if (written === null) return null
+  const aspects = written.filter((c) => ASPECT_CLASS.test(c))
+  const style = attr(parent, 'style')
+  if (style && style.kind !== 'quoted') return null
+  const decls = style ? declarations(style.value) : []
+  const sizes = decls.filter((d) => SIZE_PROP.test(d.prop))
+  let parentRatio: string
+  let parentStyle: string | null | undefined
+  if (aspects.length === 1 && sizes.length === 0) {
+    parentRatio = aspectOfClass(aspects[0]!)
+  } else if (aspects.length === 0 && sizes.length === 1 && sizes[0]!.prop === 'aspect-ratio' && ratio(sizes[0]!.value)) {
+    const m = RATIO.exec(unimportant(sizes[0]!.value))!
+    parentRatio = m[2] ? `${m[1]} / ${m[2]}` : m[1]!
+    const rest = decls.filter((d) => d !== sizes[0])
+    // The attribute is written back in double quotes.
+    if (rest.some((d) => d.source.includes('"'))) return null
+    parentStyle = rest.length > 0 ? rest.map((d) => d.source).join(' ') : null
+  } else {
+    return null
+  }
   const others = written.filter((c) => c !== aspects[0])
   const sizing = (c: string): boolean =>
     /^(?:aspect|h|min-h|max-h|size)-/.test(utility(c)) || LAYOUT_CLASS.test(utility(c)) || /\[(?:display|height|min-height|max-height|aspect-ratio):/i.test(c) || dropsBox(c)
   if (others.some(sizing)) return null
-  const style = attr(parent, 'style')
-  if (style && (style.kind !== 'quoted' || declarations(style.value).some((d) => SIZE_PROP.test(d.prop)))) return null
   if (namingRules(parent, rules).some((r) => r.decls.some((d) => SIZE_PROP.test(d.prop)))) return null
   if (classes.some((c) => !DROPPED_IFRAME_CLASS.test(c) && !c.startsWith('[&_iframe]:'))) return null
   const own = attr(node, 'style')
   if (own && (own.kind !== 'quoted' || declarations(own.value).some((d) => !DROPPED_IFRAME_STYLE.has(d.prop)))) return null
-  return { classes: [...others, ...classes.filter((c) => c.startsWith('[&_iframe]:'))], aspect: false, ratio: aspectOfClass(aspects[0]!), replace: parent }
+  return { classes: [...others, ...classes.filter((c) => c.startsWith('[&_iframe]:'))], aspect: false, ratio: parentRatio, replace: parent, style: parentStyle }
 }
 
 /** The wrapper's classes and whether the embed takes `aspect="auto"`, or the reason to refuse. */
@@ -664,16 +685,29 @@ function ruleCopy(text: string, rule: CssRule, selector: string, decls: CssDecl[
 }
 
 /**
- * #65: the aspect parent `p` as written with `embed` in place of `iframe` and `classes` as its class
- * (the attribute dropped when empty); just the embed when a bare div with no attributes would be left
- * and no filter rule needs a div around it.
+ * #65: the aspect parent `p` as written with `embed` in place of `iframe`, `classes` as its class and
+ * (#90 §3) `style` as its inline style when given (each attribute dropped when empty, a class added
+ * when it had none); just the embed when a bare div with no attributes would be left and no filter
+ * rule needs a div around it.
  */
-function replacedParent(text: string, p: AstroNode, iframe: AstroNode, classes: string[], embed: string, needsDiv: boolean): string {
-  const cls = p.attributes.find((a) => a.name === 'class')!
-  if (classes.length === 0 && p.attributes.length === 1 && p.name === 'div' && !needsDiv) return embed
-  const before = text.slice(p.start, cls.start)
-  const after = text.slice(cls.end, iframe.start)
-  const head = classes.length > 0 ? `${before}class="${classes.join(' ')}"${after}` : `${before.trimEnd()}${after}`
+function replacedParent(text: string, p: AstroNode, iframe: AstroNode, classes: string[], style: string | null | undefined, embed: string, needsDiv: boolean): string {
+  const cls = p.attributes.find((a) => a.kind !== 'spread' && a.name === 'class')
+  const sty = style !== undefined ? p.attributes.find((a) => a.kind !== 'spread' && a.name === 'style') : undefined
+  const edits: { start: number; end: number; text: string | null }[] = []
+  if (cls) edits.push({ start: cls.start, end: cls.end, text: classes.length > 0 ? `class="${classes.join(' ')}"` : null })
+  if (sty) edits.push({ start: sty.start, end: sty.end, text: style ? `style="${style}"` : null })
+  if (!cls && classes.length > 0) {
+    const at = p.start + 1 + (p.name ?? '').length
+    edits.push({ start: at, end: at, text: ` class="${classes.join(' ')}"` })
+  }
+  const left = p.attributes.length + edits.filter((e) => e.start === e.end).length - edits.filter((e) => e.text === null).length
+  if (left === 0 && p.name === 'div' && !needsDiv) return embed
+  let head = text.slice(p.start, iframe.start)
+  for (const e of edits.sort((a, b) => b.start - a.start)) {
+    const s = e.start - p.start
+    const before = head.slice(0, s)
+    head = e.text === null ? `${before.trimEnd()}${head.slice(e.end - p.start)}` : `${before}${e.text}${head.slice(e.end - p.start)}`
+  }
   return `${head}${embed}${text.slice(iframe.end, p.end)}`
 }
 
@@ -750,7 +784,7 @@ function wireFile(planner: Planner, file: string, frames: IframeInfo[]): void {
       const embed = `<${name} ${props.join(' ')} />`
       if (box.replace) {
         const p = box.replace
-        const out = replacedParent(text, p, hit.node, box.classes, needsDiv && p.name !== 'div' ? `<div>${embed}</div>` : embed, needsDiv)
+        const out = replacedParent(text, p, hit.node, box.classes, box.style, needsDiv && p.name !== 'div' ? `<div>${embed}</div>` : embed, needsDiv)
         spliceTarget(planner, target, file, () => false, () => [{ hit: { start: p.start, end: p.end }, text: out }], 'replace')
         continue
       }

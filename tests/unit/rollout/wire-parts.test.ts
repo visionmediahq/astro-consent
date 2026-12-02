@@ -1231,6 +1231,53 @@ describe('wireEmbeds', () => {
     )
   })
 
+  // #90 §3 (site 1243572695): `<div class="overflow-hidden" style="aspect-ratio: 16/9;">` around the
+  // map cut off the placeholder's Visa button at 320–375px, as the aspect class did in #65.
+  test('a parent sized only by an inline aspect-ratio becomes the embed with that aspect, as an aspect class does (#90 §3)', () => {
+    const map = '<iframe src="https://www.google.com/maps/embed?pb=!1" width="100%" height="100%" style="border:0;" title="Karta"></iframe>'
+    const out = (props: string) => `<ConsentEmbed service="google-maps" src="https://www.google.com/maps/embed?pb=!1" title="Karta" ${props} />`
+    expect(embed(`<div class="overflow-hidden" style="aspect-ratio: 16/9;">\n  ${map}\n</div>\n`)).toBe(
+      `---\n${IMPORT}\n---\n<div class="overflow-hidden">\n  ${out('aspect="16 / 9"')}\n</div>\n`,
+    )
+    for (const [value, ratio] of [
+      ['4 / 3', '4 / 3'],
+      ['1.5', '1.5'],
+      ['16/9 !important', '16 / 9'],
+    ] as const) {
+      expect(embed(`<section>\n  <div style="aspect-ratio: ${value}">\n    ${map}\n  </div>\n</section>\n`)).toContain(`<section>\n  ${out(`aspect="${ratio}"`)}\n</section>`)
+    }
+    // The parent's other declarations stay, without the ratio.
+    expect(embed(`<div class="rounded-lg" style="border-radius: 8px; aspect-ratio: 16 / 9; overflow: hidden">\n  ${map}\n</div>\n`)).toContain(
+      `<div class="rounded-lg" style="border-radius: 8px; overflow: hidden">\n  ${out('aspect="16 / 9"')}\n</div>`,
+    )
+    // No class on the parent: a filter utility from the iframe gets one.
+    expect(embed(`<div style="aspect-ratio: 16/9">\n  <iframe class="w-full h-full grayscale" src="https://www.google.com/maps/embed?pb=!1" title="Karta"></iframe>\n</div>\n`)).toContain(
+      `<div class="[&_iframe]:grayscale">\n  ${out('aspect="16 / 9"')}\n</div>`,
+    )
+  })
+
+  test('an inline aspect-ratio parent with anything else that sizes it, or an aspect class too, is not replaced (#90 §3)', () => {
+    const map = '<iframe src="https://www.google.com/maps/embed?pb=!1" width="100%" height="100%" title="Karta"></iframe>'
+    const outcome = (body: string): string => {
+      try {
+        return embed(body)
+      } catch (e) {
+        return String(e)
+      }
+    }
+    for (const parent of [
+      `<div style="aspect-ratio: 16/9; max-height: 400px">\n  ${map}\n</div>\n`,
+      `<div class="aspect-square" style="aspect-ratio: 16/9">\n  ${map}\n</div>\n`,
+      `<div class="flex" style="aspect-ratio: 16/9">\n  ${map}\n</div>\n`,
+      `<div style="aspect-ratio: auto 16/9">\n  ${map}\n</div>\n`,
+      `<div style="aspect-ratio: 16/9">\n  ${map}\n  <p>Hitta hit</p>\n</div>\n`,
+      `<span style="aspect-ratio: 16/9">\n  ${map}\n</span>\n`,
+      `<div class="karta" style="aspect-ratio: 16/9">\n  ${map}\n</div>\n<style>\n  .karta { height: 300px; }\n</style>\n`,
+    ]) {
+      expect(outcome(parent)).not.toContain('aspect="16 / 9"')
+    }
+  })
+
   test('an aspect parent that holds more than the map, or is sized by more than the class, keeps #61 (grid h-full inside)', () => {
     const map = '<iframe src="https://www.google.com/maps/embed?pb=!1" width="100%" height="100%" title="Karta"></iframe>'
     const inside = (extra = '') =>
