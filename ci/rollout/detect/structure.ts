@@ -74,11 +74,14 @@ export const isSiteLang = (code: string): code is SiteLang => (SITE_LANGS as rea
  * The non-Swedish languages `routes` publish (#156): each code of `FOREIGN_PREFIX`'s list that has
  * a route `/<code>` or `/<code>/…`, lowercased, sorted. `/engelska` is not one, nor `/sv/` or `/it/`.
  */
+/** The language code of a route under another language's folder (`/en/kontakt` → `en`), or null for a Swedish route. */
+export const languageOfRoute = (route: string): string | null => LANGUAGE_ROUTE.exec(route)?.[1]?.toLowerCase() ?? null
+
 export function languagesOf(routes: string[]): string[] {
   const codes = new Set<string>()
   for (const route of routes) {
-    const m = LANGUAGE_ROUTE.exec(route)
-    if (m) codes.add(m[1]!.toLowerCase())
+    const code = languageOfRoute(route)
+    if (code) codes.add(code)
   }
   return [...codes].sort()
 }
