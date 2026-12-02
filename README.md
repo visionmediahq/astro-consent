@@ -652,7 +652,7 @@ npx tsx ci/rollout/run.ts help
   writes for the same URL and site text. With `--entry` it adds `@import "./fonts.css";` after
   `@import "tailwindcss"` in that stylesheet; nothing else is edited. An old `css?family=A:400|B`
   URL works as well as `css2`. Refusals (not a Google Fonts URL, `fonts.css` or `public/fonts/`
-  already there, a failed request, a missing licence, an entry without exactly one
+  already there, a failed request, a requested family missing from Google's answer, a missing licence, an entry without exactly one
   `@import "tailwindcss"`, an `--entry` that is absolute or contains `..`) exit 3 and write nothing.
   An IO error (read-only folder or entry, full disk) exits 1 and also leaves nothing behind: the
   font and licence files are written first, `fonts.css` and the entry last, and on any failure
@@ -676,6 +676,10 @@ npx tsx ci/rollout/run.ts help
   since planning refuses the whole plan (exit 3). What it does:
   - fetches the css2 URL once with a pinned Chrome User-Agent (`CHROME_UA` in `wire/fonts.ts`),
     so Google answers with woff2 and a unicode-range per subset; anything else is refused;
+  - refuses when a `family=` in the URL has no face in the answer (`Google returned no faces for
+    Noto Serif (ital,opsz,wght): check the axes in the URL`): Google answers 200 and silently
+    leaves out a family whose axes it cannot serve, and the site never showed that font. Fixing
+    the URL (and the site's look) or dropping the family is a decision per site;
   - keeps `latin` and `latin-ext`, plus any other subset whose unicode-range covers a character in
     the site's `src/` (literal, HTML entity, JS or CSS escape) that the same family's latin and
     latin-ext do not:

@@ -262,7 +262,9 @@ describe('run.ts wire: the Sentry bundle as the last commit on consent-banner', 
   test('with the fonts: three commits, banner, fonts, Sentry', async () => {
     const dir = pilotDir()
     runDetect(dir, ['site-1218869363.se'])
-    const css = readFileSync(join(FIXTURES, 'fonts-wire', 'css2', 'figtree.css.txt'), 'utf8')
+    // Figtree's recorded answer stands in, once under each name the URL asks for (#98 refuses a family left out).
+    const figtree = readFileSync(join(FIXTURES, 'fonts-wire', 'css2', 'figtree.css.txt'), 'utf8')
+    const css = ['Montserrat', 'Poppins'].map((name) => figtree.replaceAll("'Figtree'", `'${name}'`).replaceAll('/s/figtree/', `/s/${name.toLowerCase()}/`)).join('')
     const fontsUrl = 'https://fonts.googleapis.com/css2?family=Montserrat:wght@100;200;300;400&family=Poppins:wght@300;400&display=swap'
     const fetch = async (url: string) => {
       const enc = (s: string) => new TextEncoder().encode(s)

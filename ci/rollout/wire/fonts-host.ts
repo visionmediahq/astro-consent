@@ -94,6 +94,37 @@ const isWoff2 = (b: Uint8Array): boolean => b.length >= 4 && b[0] === 0x77 && b[
 /** Adds `font-display: swap` before `src` where Google left it out; a value Google gave is the site's own `display=`. */
 const withSwap = (block: string): string => (/font-display\s*:/.test(block) ? block : block.replace(/(\n[ \t]*)src\s*:/, '$1font-display: swap;$1src:'))
 
+/** A family name as compared: `+` is already a space (URLSearchParams), case and runs of spaces ignored. */
+const familyKey = (name: string): string => name.trim().replace(/\s+/g, ' ').toLowerCase()
+
+/**
+ * Each family a css2 URL asks for: its name (`Open+Sans` → `Open Sans`) and its axis tags as
+ * written, or null when named alone. A css v1 URL (`/css?family=A:400,700|B:300`) names several
+ * per `family=`, split on `|`, with their styles in place of the axes.
+ */
+export function requestedFamilies(url: string): { name: string; axes: string | null }[] {
+  const u = new URL(url)
+  const specs = u.searchParams.getAll('family').flatMap((f) => (u.pathname === '/css' ? f.split('|') : [f]))
+  return specs.filter((f) => f.trim() !== '').map((f) => {
+    const colon = f.indexOf(':')
+    if (colon < 0) return { name: f.trim(), axes: null }
+    return { name: f.slice(0, colon).trim(), axes: f.slice(colon + 1).split('@')[0]!.trim() || null }
+  })
+}
+
+/**
+ * Why the answer is short, or null: a requested family with no face in it. Google answers 200 and
+ * leaves a family out when it cannot serve the axes asked for (Noto Serif with opsz, #98), so a
+ * fonts.css written from it would silently drop that family.
+ */
+export function missingFamilies(url: string, faces: readonly Face[]): string | null {
+  const served = new Set(faces.map((f) => familyKey(f.family)))
+  const missing = requestedFamilies(url).filter((r) => !served.has(familyKey(r.name)))
+  if (missing.length === 0) return null
+  const named = missing.map((r) => (r.axes ? `${r.name} (${r.axes})` : r.name)).join(', ')
+  return `Google returned no faces for ${named}: check the ${missing.some((r) => r.axes) ? 'axes' : 'family name'} in the URL`
+}
+
 export interface PlanFontsOptions {
   fetch?: FontFetch
   /** The date in the fonts.css header. */
@@ -123,6 +154,8 @@ export async function selfHostFonts(files: SiteFiles, url: string, opts: PlanFon
   } catch (e) {
     throw new Error(`${url}: ${(e as Error).message}`)
   }
+  const missing = missingFamilies(url, faces)
+  if (missing) throw new Error(`${url}: ${missing}`)
   for (const family of new Set(faces.map((f) => f.family))) {
     if (!faces.some((f) => f.family === family && f.subset === 'latin')) throw new Error(`${url}: no latin subset for ${family}`)
   }

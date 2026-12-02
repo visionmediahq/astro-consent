@@ -17,6 +17,7 @@ import type { FontsInfo, FontsPlan } from '../../../ci/rollout/types'
 import { applyEdits } from '../../../ci/rollout/wire/engine'
 import { codePointsOf, fontFileName, parseCss2, parseUnicodeRange, selectFaces } from '../../../ci/rollout/wire/fonts-css'
 import { CHROME_UA, commitFonts, FONTS_BRANCH, FONTS_COMMIT_MESSAGE, type FontFetch, fontsFiles, licenceUrls, planFonts } from '../../../ci/rollout/wire/fonts'
+import { selfHostFonts } from '../../../ci/rollout/wire/fonts-host'
 import { BRANCH, COMMIT_MESSAGE } from '../../../ci/rollout/wire/index'
 
 const FIXTURES = join(import.meta.dirname, 'fixtures')
@@ -35,6 +36,12 @@ const URLS = {
     'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap',
 } as const
 const css2 = (name: keyof typeof URLS): string => readFileSync(join(WIRE, 'css2', `${name}.css.txt`), 'utf8')
+/**
+ * Site 1218869363's css2 answer (Montserrat and Poppins) is not recorded: Figtree's stands in, once
+ * under each name, so every family the URL asks for comes back (#98 refuses one that does not).
+ */
+const pilotCss2 = (): string =>
+  ['Montserrat', 'Poppins'].map((name) => css2('figtree').replaceAll("'Figtree'", `'${name}'`).replaceAll('/s/figtree/', `/s/${name.toLowerCase()}/`)).join('')
 
 interface Answer {
   status: number
@@ -477,6 +484,66 @@ describe('planFonts refuses, with nothing planned', () => {
   })
 })
 
+/** A css2 answer without `family`'s faces, as Google answers when it cannot serve the axes asked for (#98). */
+const withoutFamily = (css: string, family: string): string => css.replace(new RegExp(`/\\* [\\w-]+ \\*/\\n@font-face \\{[^}]*font-family: '${family}';[^}]*\\}\\n`, 'g'), '')
+
+describe('#98: a family Google leaves out of the css2 answer refuses the plan', () => {
+  const linkSite = (): SiteFiles => CASES['site-1228881255']!()
+
+  test('the fake answer really lacks the family, and keeps the other', () => {
+    const families = new Set(parseCss2(withoutFamily(css2('oswald-barlow'), 'Barlow')).map((f) => f.family))
+    expect(families).toEqual(new Set(['Oswald']))
+  })
+
+  test('planFonts: Barlow missing from the answer is refused, naming the family and its axes', async () => {
+    const files = linkSite()
+    await refused(
+      files,
+      network({ [URLS['oswald-barlow']]: text(withoutFamily(css2('oswald-barlow'), 'Barlow'), 'text/css') }),
+      'Google returned no faces for Barlow (ital,wght): check the axes in the URL',
+    )
+  })
+
+  test('the case from the issue: Noto Serif with opsz left out, Open Sans served', async () => {
+    const url = 'https://fonts.googleapis.com/css2?family=Noto+Serif:ital,opsz,wght@0,6..72,300;0,6..72,400;1,6..72,300&family=Open+Sans:wght@400;500;600&display=swap'
+    const answer = withoutFamily(css2('kanit-opensans'), 'Kanit')
+    const net = network({}, { [url]: answer })
+    await expect(selfHostFonts(linkSite(), url, { fetch: net, now: DATE })).rejects.toThrow('Google returned no faces for Noto Serif (ital,opsz,wght): check the axes in the URL')
+    expect(net.calls).toEqual([url])
+  })
+
+  test('names with + and spaces (Open+Sans, Open%20Sans) match the answer\'s Open Sans; all families back passes', async () => {
+    const plus = URLS['kanit-opensans']
+    const spaced = plus.replace('Open+Sans', 'Open%20Sans')
+    const net = network({}, { [spaced]: css2('kanit-opensans') })
+    for (const url of [plus, spaced]) {
+      const hosted = await selfHostFonts(linkSite(), url, { fetch: net, now: DATE })
+      expect(hosted.notes[0]).toMatch(/2 families/)
+    }
+  })
+
+  test('Open Sans missing is refused with its axes; a family named without axes is named alone', async () => {
+    const net = network({ [URLS['kanit-opensans']]: text(withoutFamily(css2('kanit-opensans'), 'Open Sans'), 'text/css') })
+    await expect(selfHostFonts(linkSite(), URLS['kanit-opensans'], { fetch: net, now: DATE })).rejects.toThrow('Google returned no faces for Open Sans (wght): check the axes in the URL')
+    const bare = 'https://fonts.googleapis.com/css2?family=Kanit:wght@500;600;700;800&family=Open+Sans&display=swap'
+    const net2 = network({}, { [bare]: withoutFamily(css2('kanit-opensans'), 'Open Sans') })
+    await expect(selfHostFonts(linkSite(), bare, { fetch: net2, now: DATE })).rejects.toThrow('Google returned no faces for Open Sans: check the family name in the URL')
+  })
+
+  test('a css v1 URL (family=A:400,700|B:300): each family after | is compared; a dropped Lato is refused with its styles', async () => {
+    const v1 = 'https://fonts.googleapis.com/css?family=Oswald:400,700|Lato:300,400i&display=swap'
+    const answer = readFileSync(join(WIRE, 'css2', 'css1-oswald-lato.css.txt'), 'utf8')
+    const net = network({}, { [v1]: withoutFamily(answer, 'Lato') })
+    await expect(selfHostFonts(linkSite(), v1, { fetch: net, now: DATE })).rejects.toThrow('Google returned no faces for Lato (300,400i): check the axes in the URL')
+  })
+
+  test('two families both left out are named together', async () => {
+    const url = 'https://fonts.googleapis.com/css2?family=Noto+Serif:opsz@6..72&family=Fake+Font:wght@400&family=Open+Sans:wght@400&display=swap'
+    const net = network({}, { [url]: withoutFamily(css2('kanit-opensans'), 'Kanit') })
+    await expect(selfHostFonts(linkSite(), url, { fetch: net, now: DATE })).rejects.toThrow('Google returned no faces for Noto Serif (opsz), Fake Font (wght): check the axes in the URL')
+  })
+})
+
 // ── on disk: run.ts fonts and wire (each describe: 20 s, git clones time out under full-suite load) ──
 
 const dirs: string[] = []
@@ -603,8 +670,7 @@ describe('run.ts fonts', { timeout: 20_000 }, () => {
 
 describe('run.ts wire: fonts as a second commit on consent-banner', { timeout: 20_000 }, () => {
   const PILOT_FONTS_URL = 'https://fonts.googleapis.com/css2?family=Montserrat:wght@100;200;300;400&family=Poppins:wght@300;400&display=swap'
-  // site 1218869363's own response is not recorded; Figtree's stands in (the families do not matter here).
-  const pilotNet = (over: Record<string, Answer | Error> = {}) => network(over, { [PILOT_FONTS_URL]: css2('figtree') })
+  const pilotNet = (over: Record<string, Answer | Error> = {}) => network(over, { [PILOT_FONTS_URL]: pilotCss2() })
   const pilotDir = (): string => checkout(treeOf(join(FIXTURES, 'site-1218869363', 'before')))
 
   test('parseWireArgs (PR 3): fonts are on by default, --no-fonts skips them; --fonts is gone and says so', () => {
@@ -688,7 +754,7 @@ describe('review of #75: stale reports, files changed on disk, recovery', { time
     git(dir, 'switch', '-q', 'main')
     git(dir, 'reset', '-q', '--hard', 'origin/main')
     git(dir, 'branch', '-q', '-D', BRANCH)
-    const net = network({}, { [pilotUrl]: css2('figtree') })
+    const net = network({}, { [pilotUrl]: pilotCss2() })
     const stale = await runFonts(dir, { dryRun: true, fetch: net, now: DATE, openPrs: noPrs })
     expect(stale.code).toBe(3)
     expect(stale.output).toMatch(/report\.fonts no longer matches the checkout: run detect again/)
