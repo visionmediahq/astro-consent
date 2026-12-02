@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - New: German. The banner, the settings, the embed and widget placeholders and the privacy links
   speak German on pages with `lang="de"` or `Astro.currentLocale` `de` (`src/text/de.json`), with
@@ -22,6 +22,26 @@
 - `lang` attributes: Swedish fallback text on a page in an unsupported language carries
   `lang="sv"` (banner, privacy links, placeholders), and English placeholders carry `lang="en"`, so
   screen readers use the right voice. An embed's own box gets none (#156, component part).
+- Note for sites that style the banner: its titles are no longer `h2`, so a site rule such as
+  `[data-consent-banner] h2` no longer matches them. They carry `[data-consent-title]`.
+- Rollout tool (this repo only; not part of what sites install), #192:
+  - `pr`: the test steps tick "Visa alltid" before "Visa", and a rerun on the tool's own open PR
+    replaces its body (#143).
+  - verify step 1 allows npm's `dev`/`optional`/`devOptional` resync on lockfile entries whose
+    version and resolved URL are unchanged (#105).
+  - fonts: refused when Google's css2 answer leaves out a requested family (#98).
+  - wire adds the banner's daisyUI parts to a site's `include:`/`exclude:` list, refusing when the
+    site uses one of those class names itself (#101, #90 §2).
+  - wire: a map parent sized by an inline `aspect-ratio` is replaced like an `aspect-*` class, and a
+    wrapper's `filter`/`opacity` moves onto the iframe (#90 §3, §4).
+  - Screenshots wait for finite animations to end (#21); the one-off Visa check counts the page's
+    iframes (#29); the "Visa alltid" check opens only pages known to have the service (#30); step 5
+    finds clipping by any ancestor and says which part is cut (#32).
+  - Languages (#156): detect finds a site's English and German pages (region folders included),
+    `wire` and the new `run.ts lang` flow add `lang` to existing tags and `policy_urls.<lang>`, and
+    verify step 10 fails an English or German page that shows the package's Swedish text. Step 10
+    also runs in the update flow, so a site with `/en` pages whose shared layout has no `lang` will
+    need it wired before its next update passes.
 
 ## 1.3.0
 
