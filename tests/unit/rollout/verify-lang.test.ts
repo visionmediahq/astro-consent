@@ -46,7 +46,7 @@ function siteDir(files: Record<string, string> = {}): string {
   return dir
 }
 
-function fake(o: { mainPkg?: string; mainLock?: string; diff?: string; pages?: string[]; embedPages?: string[]; swedish?: Record<string, string[]> } = {}) {
+function fake(o: { mainPkg?: string; mainLock?: string; diff?: string; pages?: string[]; embedPages?: string[]; swedish?: Record<string, string[]>; empty?: string[] } = {}) {
   const calls: string[] = []
   const called: string[] = []
   const exec: Exec = async (cmd, args) => {
@@ -71,7 +71,7 @@ function fake(o: { mainPkg?: string; mainLock?: string; diff?: string; pages?: s
     pages: async () => o.pages ?? ['/', '/karta', '/karta-efter-widget', '/finns-inte-x'],
     language: async (_base, pages) => (
       called.push(`language ${pages.map((p) => `${p.path}:${p.lang}`).join(' ')}`),
-      pages.map(({ path, lang }) => ({ path, lang, found: o.swedish?.[path] ?? [], read: { banner: true, placeholders: 0, links: true } }))
+      pages.map(({ path, lang }) => ({ path, lang, found: o.swedish?.[path] ?? [], read: o.empty?.includes(path) ? { banner: false, placeholders: 0, links: false } : { banner: true, placeholders: 0, links: true } }))
     ),
     daisyuiParts: () => [],
     // The demo report's embeds (detect found them there).
@@ -183,6 +183,16 @@ describe('verify step 10 language (#156)', () => {
     expect(steps(r).at(-1)).toEqual([10, 'language', 'FAIL'])
     expect(r.pass).toBe(false)
     expect(evidence(dir, '10-language.txt')).toContain('/en/map (en): SWEDISH: "Visa alltid innehåll från"')
+  })
+
+  // Review of #192: a page where none of the package's components was read proves nothing.
+  test('a language page where no banner, placeholder or links were read fails: nothing was checked', async () => {
+    const dir = siteDir()
+    const f = fake({ diff: LANG_DIFF, pages: PAGES, embedPages: ['/karta', '/karta-efter-widget', '/en/map'], empty: ['/en/'] })
+    const r = await verify(dir, withLangs(['en']), { deps: f.deps })
+    expect(steps(r).at(-1)).toEqual([10, 'language', 'FAIL'])
+    expect(evidence(dir, '10-language.txt')).toContain('/en/ (en): NOTHING READ: no banner, placeholder or privacy links on the page')
+    expect(evidence(dir, '10-language.txt')).toContain('/en/map (en): ok')
   })
 
   test('languages detect found but no built page of them: FAIL, not a silent pass', async () => {

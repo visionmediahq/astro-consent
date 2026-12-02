@@ -19,7 +19,7 @@ import { currentFlow, FLOWS, fontsCssAt, openPrsFrom, statePath, unmergedBranch 
 import { type Exec, exec as realExec, tail } from './lib/exec'
 import { languagesOfReport, normaliseReport } from './lib/report'
 import { diskSite } from './lib/site-files'
-import { isSiteLang } from './detect/structure'
+import { siteLangsOf } from './detect/structure'
 import { LANG_BRANCH, siteTextEmbeds } from './wire/lang'
 import { SENTRY_FILE, SENTRY_SRC, SENTRY_VERSION, type SentryCdn } from './lib/sentry'
 import { toolNote } from './lib/tool-version'
@@ -316,7 +316,7 @@ export async function openPr(dir: string, opts: PrOptions): Promise<PrResult> {
   let language: BodyInput['language']
   if (branch === LANG_BRANCH) {
     kind = 'language'
-    const langs = languagesOfReport(report).codes.filter(isSiteLang)
+    const langs = siteLangsOf(languagesOfReport(report).codes)
     if (langs.length === 0) throw new Error('the report has no English or German pages: run detect again on main (run.ts lang refuses such a site)')
     const privacy = await git('show', 'HEAD:src/data/privacy.json')
     if (privacy.code !== 0) throw new Error(`src/data/privacy.json is not on the branch: the banner is not wired\n${tail(privacy.out)}`)

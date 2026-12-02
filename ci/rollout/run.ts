@@ -31,7 +31,7 @@ import { toolLine, type ToolVersion, toolVersion } from './lib/tool-version'
 import { FLOWS, type FlowBranch, isFlowBranch, openPrsFrom, statePath } from './flows'
 import { diffLock, diffPackageJson } from './lib/lockfile'
 import { classificationLine, languagesOfReport, normaliseReport } from './lib/report'
-import { isSiteLang, SITE_LANGS } from './detect/structure'
+import { SITE_LANGS, siteLangsOf } from './detect/structure'
 import type { Edit, Report } from './types'
 import { formatLive, live } from './live'
 import { merge } from './merge'
@@ -148,7 +148,7 @@ export function summary(report: Report): string {
   ]
   const langs = languagesOfReport(report)
   if (langs.codes.length) {
-    const own = langs.codes.filter(isSiteLang).map((l) => `${l} ${langs.policyPages[l] ?? 'none'}`)
+    const own = siteLangsOf(langs.codes).map((l) => `${l} ${langs.policyPages[l] ?? 'none'}`)
     lines.push(`  languages: ${langs.codes.join(', ')}${langs.astroI18n ? ' (Astro i18n)' : ''}${own.length ? `; policy page ${own.join(', ')}` : ''}`)
   }
   if (report.trackers.length) lines.push(`  trackers: ${report.trackers.join(', ')}`)
@@ -647,7 +647,7 @@ export async function runLang(dir: string, opts: LangRunOptions): Promise<{ code
     lines.push(`lang: refused, ${nothing}`, ...reasons.map((l) => `  ${l}`))
     return { code: EXIT_REFUSED, output: `${lines.join('\n')}\n` }
   }
-  const langs = languagesOfReport(report).codes.filter(isSiteLang)
+  const langs = siteLangsOf(languagesOfReport(report).codes)
   if (langs.length === 0) return refused([`no pages in ${otherLanguages()}: the banner stays Swedish everywhere, nothing to wire`])
   const pkg = site.exists('package.json') ? site.read('package.json') : ''
   if (!hasPackage(pkg)) return refused([`${PKG} is not installed: the banner is not live (run.ts wire wires the languages with the banner)`])

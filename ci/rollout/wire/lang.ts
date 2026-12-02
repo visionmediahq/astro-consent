@@ -6,7 +6,8 @@
 // A tag without `lang` gets one from where it is rendered (pages under `/<lang>/` for each language
 // the package has text for, en and de; every other page is Swedish):
 //   - a page: `lang="<lang>"` under its language's folder, nothing on a Swedish page;
-//   - any other file (layout, footer, component): nothing when only Swedish pages render it;
+//   - any other file (layout, footer, component): a refusal on a site with aliased .astro imports
+//     (the render graph cannot see them); nothing when only Swedish pages render it;
 //     `lang={lang}` when it declares `lang` (from Astro.props or a frontmatter const/let);
 //     else `lang="<lang>"` when only that language's pages render it; else a refusal (needs a human).
 // On a site with Astro's i18n no tag is edited: the components read Astro.currentLocale.
@@ -16,7 +17,7 @@ import { languagesOfReport } from '../lib/report'
 import { globToRegExp, type SiteFiles } from '../lib/site-files'
 import { aliasedAstroImports, astroImports } from '../lib/site-imports'
 import { importsOf, parseModule } from '../lib/ts-ast'
-import { isRoute, isSiteLang, languageOfRoute, routeOf } from '../detect/structure'
+import { isRoute, languageOfRoute, routeOf, siteLangOf, siteLangsOf } from '../detect/structure'
 import type { Edit, Report, SiteLang, WirePlan } from '../types'
 import { applyEdits } from './engine'
 import { componentPath, type PackageComponent } from './markup'
@@ -152,7 +153,7 @@ function planPrivacy(files: SiteFiles, report: Report, langs: SiteLang[], edits:
  */
 export function planLang(files: SiteFiles, report: Report): LangPlan {
   const info = languagesOfReport(report)
-  const langs = info.codes.filter(isSiteLang)
+  const langs = siteLangsOf(info.codes)
   if (langs.length === 0) return { ok: true, edits: [], notes: [] }
   const edits: Edit[] = []
   const notes: string[] = []
@@ -199,7 +200,7 @@ function planTags(files: SiteFiles, edits: Edit[], reasons: string[]): void {
   const isPage = (f: string): boolean => f.startsWith('src/pages/') && isRoute(f)
   const pageLang = (page: string): PageLang => {
     const code = languageOfRoute(routeOf(page))
-    return code !== null && isSiteLang(code) ? code : 'sv'
+    return (code !== null ? siteLangOf(code) : null) ?? 'sv'
   }
   /** The languages of the pages that render `file`. */
   const langsOf = (file: string): Set<PageLang> => {
@@ -226,12 +227,15 @@ function planTags(files: SiteFiles, edits: Edit[], reasons: string[]): void {
       const lang = pageLang(file)
       value = lang === 'sv' ? null : `"${lang}"`
     } else {
-      const langs = langsOf(file)
-      const foreign = [...langs].filter((l) => l !== 'sv')
-      if (langs.size === 0 && hasAliases()) {
-        reasons.push(`${file}: no page renders it through a relative import, and the site imports through path aliases, so its language is unknown (needs a human)`)
+      // The render graph follows relative imports only. With aliased .astro imports on the site, a
+      // page may render this file through one, so the languages found are not all of them: a file
+      // that looks Swedish-only could be on English pages too (review of #192). Never guessed.
+      if (hasAliases()) {
+        reasons.push(`${file}: the site imports .astro files through path aliases, which are not followed, so the pages that render it are unknown (needs a human)`)
         continue
       }
+      const langs = langsOf(file)
+      const foreign = [...langs].filter((l) => l !== 'sv')
       if (foreign.length === 0) value = null
       else if (declaresLang(p.frontmatter)) value = '{lang}'
       else if (langs.size === 1) value = `"${foreign[0]!}"`

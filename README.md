@@ -429,8 +429,10 @@ npx tsx ci/rollout/run.ts help
   `package-lock.json`, `src/data/privacy.json` and `.astro` files, and the package not moved down.
   The PR body names the languages, the policy links and every embed tag with `lang` and a `title`
   the site wrote, which verify does not read. Not followed: `.md`/`.mdx` pages' `layout:` and
-  imports through path aliases (a component no page renders through a relative import is refused
-  when the site has aliases).
+  imports through path aliases: on a site with aliased `.astro` imports every shared file with a
+  package tag is refused, since the pages that render it are unknown. A region folder (`/en-gb/`)
+  counts as its language (`en`); a page under a `[lang]`-style route parameter is a needs-human
+  reason in detect unless the site uses Astro's i18n.
 - **State** lives in `<site dir>/.rollout/`: `report.json`, and per flow `verify.json`,
   `pushed.txt`, `evidence/`, `shots/`, `pr-body.md`, `live-baseline.txt`,
   `live-baseline-hosts.json`, `apps.json` and `live-<mode>.json`. `consent-banner` uses exactly
@@ -652,8 +654,11 @@ npx tsx ci/rollout/run.ts help
   visible text or an `aria-label` of the banner, an embed placeholder or the privacy links holds a
   piece of `sv.json` (`swedishFragments`: each string cut at its `{placeholders}`, trimmed, whole
   strings from 4 characters and cut pieces from 5, minus any the page's own language also has, such
-  as German "Statistik"). The site's own text in a placeholder is not checked; the PR body lists it.
-  Detect's languages with none of their pages built fail the step. Step 5 also measures the first
+  as German "Statistik") or a service's Swedish name or description that the page's language does
+  not share (`swedishServiceFragments`, "Google Kalender" on an English page). The site's own text
+  in a placeholder is not checked; the PR body lists it. A page where no banner, placeholder or
+  privacy links were read fails too (NOTHING READ). Detect's languages with none of their pages
+  built fail the step. Step 5 also measures the first
   page of each language, and step 4 already covers every embed page, those of each language
   included. On
   `fonts-selfhost`, 4, 6 and 10 (banner only) are recorded as skipped; step 1 requires `package.json`

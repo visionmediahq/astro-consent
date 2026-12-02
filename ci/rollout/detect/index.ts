@@ -48,6 +48,7 @@ export function detect(files: SiteFiles, site: string, domains: string[]): Repor
     aliasImports: aliasedAstroImports(files),
     multiFooterPages: structure.multiFooterPages,
     ownHtmlPages: structure.ownHtmlPages,
+    dynamicLangRoutes: structure.dynamicLangRoutes,
     wired: widgets.wired,
     widgetReasons: widgets.reasons,
     scriptBuilt: scripts.scriptBuilt,

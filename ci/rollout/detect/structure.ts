@@ -29,6 +29,8 @@ export type DetectedStructure = Pick<Report, 'layouts' | 'footers' | 'footerless
    * the banner on them. The 404 and 500 pages, CMS admin shells and redirect-only pages are left out.
    */
   ownHtmlPages: string[]
+  /** Pages under a language route parameter (`/[lang]/…`, review of #192): their language is unknown here. */
+  dynamicLangRoutes: string[]
 }
 
 interface Parsed {
@@ -69,14 +71,23 @@ const LANGUAGE_ROUTE = new RegExp(`^/(${FOREIGN_CODES})(?:/|$)`, 'i')
 /** The languages besides Swedish the package has text for: the ones wire and verify handle. */
 export const SITE_LANGS = LANGS.filter((l): l is SiteLang => l !== 'sv')
 export const isSiteLang = (code: string): code is SiteLang => (SITE_LANGS as readonly string[]).includes(code)
+/** The package language a route code is in: `en` and `en-gb` are `en`; null for one it has no text for (review of #192). */
+export const siteLangOf = (code: string): SiteLang | null => {
+  const base = code.toLowerCase().split('-')[0]!
+  return isSiteLang(base) ? base : null
+}
+/** The package languages among `codes`, each once, in order. */
+export const siteLangsOf = (codes: readonly string[]): SiteLang[] => [...new Set(codes.flatMap((c) => siteLangOf(c) ?? []))]
+/** A page route whose first segment is a language parameter (`/[lang]`, `/[locale]/om`). */
+const DYNAMIC_LANG = /^\/\[(?:\.\.\.)?(?:lang|locale|language|lng)\](?:\/|$)/i
+
+/** The language code of a route under another language's folder (`/en/kontakt` → `en`), or null for a Swedish route. */
+export const languageOfRoute = (route: string): string | null => LANGUAGE_ROUTE.exec(route)?.[1]?.toLowerCase() ?? null
 
 /**
  * The non-Swedish languages `routes` publish (#156): each code of `FOREIGN_PREFIX`'s list that has
  * a route `/<code>` or `/<code>/…`, lowercased, sorted. `/engelska` is not one, nor `/sv/` or `/it/`.
  */
-/** The language code of a route under another language's folder (`/en/kontakt` → `en`), or null for a Swedish route. */
-export const languageOfRoute = (route: string): string | null => LANGUAGE_ROUTE.exec(route)?.[1]?.toLowerCase() ?? null
-
 export function languagesOf(routes: string[]): string[] {
   const codes = new Set<string>()
   for (const route of routes) {
@@ -312,8 +323,9 @@ export function detectStructure(files: SiteFiles): DetectedStructure {
     .map(routeOf)
   const codes = languagesOf(routes)
   const policyPages: LanguagesInfo['policyPages'] = {}
+  const own = siteLangsOf(codes)
   for (const lang of SITE_LANGS) {
-    if (!codes.includes(lang)) continue
+    if (!own.includes(lang)) continue
     const page = languagePolicyOf(routes, lang)
     if (page !== null) policyPages[lang] = page
   }
@@ -324,6 +336,7 @@ export function detectStructure(files: SiteFiles): DetectedStructure {
     footerless,
     policyPage: bestPolicy(routes, POLICY),
     languages: { codes, policyPages },
+    dynamicLangRoutes: routes.filter((r) => DYNAMIC_LANG.test(r)),
     parseErrors,
     multiFooterPages,
     ownHtmlPages,
@@ -365,9 +378,10 @@ const LANG_POLICY = /^(?:integritet|privacy|cookie|personuppgift|gdpr|dataskydd|
  * with German's word too. null when it has none.
  */
 export function languagePolicyOf(routes: string[], lang: string): string | null {
-  const prefix = `/${lang.toLowerCase()}/`
+  // Its own folder or a region folder of it (`/en/`, `/en-gb/`).
+  const prefix = new RegExp(`^/${lang.toLowerCase()}(?:-[a-z]{2})?/`, 'i')
   return bestPolicy(
-    routes.filter((r) => r.toLowerCase().startsWith(prefix)),
+    routes.filter((r) => prefix.test(r)),
     LANG_POLICY,
   )
 }

@@ -11,7 +11,7 @@ import { compareEmbedHeights, type EmbedBox } from '../../../ci/rollout/checks/e
 import { extractLinks, listPages, MISSING_PREFIX } from '../../../ci/rollout/checks/pages'
 import { blockUmami, freshPage, isBlocked, isSentryEntry, isUmamiUrl, notRequested, umamiScriptSrcs } from '../../../ci/rollout/checks/requests'
 import { type Rgb, wcagContrast } from '../../../ci/rollout/lib/colour'
-import { firstLanguagePages, fragmentsIn, languagePages, swedishFragments } from '../../../ci/rollout/checks/language'
+import { firstLanguagePages, fragmentsIn, languagePages, swedishFragments, swedishServiceFragments } from '../../../ci/rollout/checks/language'
 import { TEXTS } from '../../../src/text/index'
 
 const dirs: string[] = []
@@ -1201,7 +1201,7 @@ describe('language (#156)', () => {
     expect(fragmentsIn(['Accept all', 'Visa alltid innehåll från Google Maps'], f)).toEqual(['Visa alltid innehåll från'])
   })
 
-  it('languagePages: per language, the first five pages under /<lang> plus every one with an embed; region and unsupported codes left out', () => {
+  it('languagePages: per language, the first five pages under /<lang> plus every one with an embed; unsupported codes left out', () => {
     const paths = ['/', '/om', '/en/', '/en/a', '/en/b', '/en/c', '/en/d', '/en/e', '/en/map', '/de', '/de/kontakt', '/fr/', '/engelska', '/finns-inte-x']
     expect(languagePages(paths, ['/karta', '/en/map', '/de/kontakt'], ['de', 'en', 'fr'])).toEqual([
       { path: '/de', lang: 'de' },
@@ -1214,7 +1214,28 @@ describe('language (#156)', () => {
       { path: '/en/map', lang: 'en' },
     ])
     expect(languagePages(paths, [], [])).toEqual([])
-    expect(languagePages(['/', '/en-gb/x'], [], ['en-gb'])).toEqual([])
+    expect(languagePages(['/', '/fr/x'], [], ['fr'])).toEqual([])
+  })
+
+  // Review of #192: names and descriptions come from services.ts, not sv.json.
+  it('swedishServiceFragments: each Swedish service name that differs, and every description_sv', () => {
+    const en = swedishServiceFragments('en')
+    expect(en).toContain('Google Kalender')
+    expect(en).toContain('Meta-pixel')
+    expect(en).toContain('Kartor från Google.')
+    expect(en).not.toContain('Google Maps')
+    // German shares "Google Kalender", so it is no evidence on a German page.
+    const de = swedishServiceFragments('de')
+    expect(de).not.toContain('Google Kalender')
+    expect(de).toContain('Kalendrar från Google.')
+  })
+
+  it('a region folder is its language: /en-gb/ pages are read as English', () => {
+    expect(languagePages(['/', '/en-gb/', '/en-gb/karta'], [], ['en-gb'])).toEqual([
+      { path: '/en-gb/', lang: 'en' },
+      { path: '/en-gb/karta', lang: 'en' },
+    ])
+    expect(firstLanguagePages(['/', '/en-gb/x'], ['en-gb'])).toEqual(['/en-gb/x'])
   })
 
   it('firstLanguagePages: the first page of each language, for clip; the first with an embed, for consent-paths', () => {

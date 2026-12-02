@@ -454,6 +454,16 @@ function clean(over: Partial<Findings> = {}): Findings {
 }
 
 describe('classify', () => {
+  // Review of #192: pages from a [lang] parameter are another language the tool cannot see; without
+  // Astro's i18n the banner on them would stay Swedish, and the language step would skip them.
+  test('a [lang] route without Astro i18n is needs-human; with it, or with no such route, no reason', () => {
+    const reason = 'language from a route parameter (/[lang]): the pages it renders cannot be told apart, so the banner would stay Swedish on them (needs a human)'
+    expect(classify(clean({ dynamicLangRoutes: ['/[lang]'] })).reasons).toEqual([reason])
+    const i18n = { codes: [], astroI18n: true, policyPages: {} }
+    expect(classify(clean({ dynamicLangRoutes: ['/[lang]'], languages: i18n })).reasons).toEqual([])
+    expect(classify(clean()).reasons).toEqual([])
+  })
+
   test('a clean site with no iframes is notice', () => {
     expect(classify(clean())).toEqual({ classification: 'notice', reasons: [] })
   })

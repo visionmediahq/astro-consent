@@ -36,8 +36,9 @@
 //                 requests) against it
 //  10 language    on a site with English or German pages (#156): no Swedish text of the package
 //                 in the banner (both views), a placeholder or the privacy links of the first five
-//                 pages of each language and every one with an embed; clip (5) also measures the
-//                 first page of each language. Skipped on a site without them
+//                 pages of each language and every one with an embed (a page where none of them
+//                 is shown fails: nothing was checked); clip (5) also measures the first page of
+//                 each language. Skipped on a site without them
 //
 // `main` is built in a git worktree beside the clone (`<clone>-main`), so its node_modules and dist
 // never sit inside the site where Tailwind's source scan or tsc could see them.
@@ -52,7 +53,7 @@ import { type ClipResult, checkClip } from './checks/clip'
 import { type RootStyles, checkRootStyles, diffRootStyles } from './checks/root-styles'
 import { type ConsentPathResult, checkConsentPaths } from './checks/consent-paths'
 import { type ContrastRow, checkContrast, formatContrast } from './checks/contrast'
-import { checkLanguage, firstLanguagePages, languagePages, type LanguageResult, swedishFragments } from './checks/language'
+import { checkLanguage, firstLanguagePages, languagePages, type LanguageResult, swedishFragments, swedishServiceFragments } from './checks/language'
 import { checkEmbedBoxes, compareEmbedHeights, type EmbedBox } from './checks/embed-size'
 import {
   checkCoverage,
@@ -72,7 +73,7 @@ import { fontsCheckPaths, isCmsAdminRoute, listPages, MISSING_PREFIX } from './c
 import { checkRequests, formatRequests, isSentryEntry, type RequestResult } from './checks/requests'
 import { checkSentrySource } from './checks/sentry'
 import { shots } from './checks/shots'
-import { isRoute, isSiteLang, routeOf } from './detect/structure'
+import { isRoute, routeOf, siteLangsOf } from './detect/structure'
 import { languagesOfReport } from './lib/report'
 import { TEXTS } from '../../src/text/index'
 import { DockerDown, dockerCheck, dockerDownMessage } from './docker'
@@ -218,7 +219,7 @@ export function browserChecks(): Checks {
     contrast: async (base, paths) => checkContrast(await get(), base, paths, { stub: true }),
     shots: async (base, paths, outDir) => shots(await get(), base, paths, outDir, [360, 1280], { stub: true }),
     fonts: async (base, paths, opts) => checkFonts(await get(), base, paths, { stub: true, block: true, ...(opts?.widths ? { widths: opts.widths } : {}) }),
-    language: async (base, pages) => checkLanguage(await get(), base, pages, (lang) => swedishFragments(TEXTS.sv, TEXTS[lang]), { stub: true }),
+    language: async (base, pages) => checkLanguage(await get(), base, pages, (lang) => [...swedishFragments(TEXTS.sv, TEXTS[lang]), ...swedishServiceFragments(lang)], { stub: true }),
     daisyuiParts: (distDir) => partsMissingFromBuild(builtCss(distDir)),
     async close() {
       if (browser) await (await browser).close()
@@ -507,7 +508,7 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
 
   const ssr = demo || report.astro.output === 'server'
   // #156: the site's other languages the banner speaks (en, de).
-  const langCodes = languagesOfReport(report).codes.filter(isSiteLang)
+  const langCodes = siteLangsOf(languagesOfReport(report).codes)
   const known = embedRoutes(report)
   const filters = filterRoutes(report)
   const expectFilter = filters.size ? (p: string) => filters.get(norm(p)) ?? null : undefined
@@ -937,13 +938,17 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
       }
       const rows = await (await getChecks()).language(branch!.url, pages)
       const lines = [`pages (${pages.length}): ${pages.map((p) => `${p.path} (${p.lang})`).join(' ')}`]
+      // A page where none of the package's components was read proves nothing (review of #192):
+      // a layout edit that dropped them would otherwise pass here.
+      const empty = (r: LanguageResult): boolean => !r.read.banner && !r.read.links && r.read.placeholders === 0
       for (const r of rows) {
         const read = `banner ${r.read.banner ? 'read' : 'not shown'}, ${r.read.placeholders} placeholders, links ${r.read.links ? 'read' : 'not shown'}`
-        lines.push(`${r.path} (${r.lang}): ${r.found.length ? `SWEDISH: ${r.found.map((f) => `"${f}"`).join(', ')}` : 'ok'} (${read})`)
+        const verdict = r.found.length ? `SWEDISH: ${r.found.map((f) => `"${f}"`).join(', ')}` : empty(r) ? 'NOTHING READ: no banner, placeholder or privacy links on the page' : 'ok'
+        lines.push(`${r.path} (${r.lang}): ${verdict} (${read})`)
       }
       const missing = pages.filter((p) => !rows.some((r) => r.path === p.path))
       lines.push(...missing.map((p) => `${p.path}: not read`))
-      return { pass: missing.length === 0 && rows.every((r) => r.found.length === 0), lines }
+      return { pass: missing.length === 0 && rows.every((r) => r.found.length === 0 && !empty(r)), lines }
     },
 
     async docker() {

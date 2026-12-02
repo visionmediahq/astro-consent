@@ -102,6 +102,24 @@ describe('planLang (#156)', () => {
     ])
   })
 
+  // Review of #192: the English page imports the layout through an alias, which the render graph
+  // does not follow, so it looked Swedish-only and got no lang. With aliases on the site, a shared
+  // file's languages are unknown: refused, never guessed.
+  test('a shared file on a site with aliased .astro imports is refused, even when a relative import makes it look Swedish-only', () => {
+    const files = { ...site(LAYOUT_NO_LANG), 'src/pages/en/index.astro': page('@/layouts/Layout.astro') }
+    const plan = planLang(memSite(files), report())
+    expect(plan.ok).toBe(false)
+    if (plan.ok) return
+    expect(plan.reasons).toEqual(
+      ['src/components/Footer.astro', 'src/layouts/Layout.astro'].map(
+        (f) => `${f}: the site imports .astro files through path aliases, which are not followed, so the pages that render it are unknown (needs a human)`,
+      ),
+    )
+    // Pages are judged by their own folder and stay wired.
+    const pageOnly = planLang(memSite({ 'src/pages/en/karta.astro': `---\n${EMBED}\nimport X from '@/components/X.astro'\n---\n${MAP_TAG}\n` }), report())
+    expect(pageOnly.ok).toBe(true)
+  })
+
   test("a site with Astro's i18n gets no tag edits: the components read Astro.currentLocale", () => {
     const plan = planLang(memSite(site(LAYOUT_NO_LANG)), report({ astroI18n: true }))
     expect(plan).toEqual({ ok: true, edits: [], notes: ["Astro i18n: the components follow Astro.currentLocale, no lang passed", 'en: no policy page found, so en pages link to policy_url'] })
@@ -118,6 +136,11 @@ describe('planLang (#156)', () => {
     expect(out['src/pages/en/kontakt.astro']).toContain('    title="Karta" lang="en"\n  />')
     expect(out['src/pages/en.astro']).toContain('<ConsentEmbed service="youtube" src="https://www.youtube.com/watch?v=abc" title="Film" lang="en" />')
     expect(out['src/pages/kontakt.astro']).toBe(files['src/pages/kontakt.astro'])
+  })
+
+  test('an embed on a page under a region folder (/en-gb/) gets lang="en"', () => {
+    const files = { 'src/pages/en-gb/karta.astro': `---\n${EMBED}\n---\n${MAP_TAG}\n` }
+    expect(applied(files, report({ codes: ['en-gb'] }))['src/pages/en-gb/karta.astro']).toContain('title="Karta" lang="en"')
   })
 
   test('German pages get lang="de" on a site with both languages', () => {

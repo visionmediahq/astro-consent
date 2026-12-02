@@ -4,7 +4,8 @@
 // text inside a placeholder (an embed's `title`, a widget's slot) is not the package's and is never
 // one of the fragments; the PR body lists it for the reviewer instead.
 import type { Browser } from '@playwright/test'
-import { isSiteLang, languageOfRoute } from '../detect/structure'
+import { languageOfRoute, siteLangOf, siteLangsOf } from '../detect/structure'
+import { SERVICE_SLUGS, SERVICES, serviceText } from '../../../src/services'
 import type { Text } from '../../../src/text/index'
 import type { SiteLang } from '../types'
 import { freshPage, gotoPage } from './requests'
@@ -47,6 +48,22 @@ export function swedishFragments(sv: Text, except?: Text): string[] {
   return [...out]
 }
 
+/**
+ * The Swedish service text the banner's settings view and the placeholders show, which lives in
+ * services.ts, not sv.json (review of #192): each service's Swedish `name` where `lang`'s name
+ * differs ("Google Kalender" on an English page, not on a German one), and every `description_sv`
+ * that `lang`'s description is not.
+ */
+export function swedishServiceFragments(lang: SiteLang): string[] {
+  const out = new Set<string>()
+  for (const slug of SERVICE_SLUGS) {
+    const own = serviceText(slug, lang)
+    if (SERVICES[slug].name !== own.name) out.add(SERVICES[slug].name)
+    if (SERVICES[slug].description_sv !== own.description) out.add(SERVICES[slug].description_sv)
+  }
+  return [...out]
+}
+
 /** The fragments found in any of `texts`, in the order of `fragments`. */
 export function fragmentsIn(texts: string[], fragments: string[]): string[] {
   return fragments.filter((f) => texts.some((t) => t.includes(f)))
@@ -57,7 +74,7 @@ const norm = (path: string): string => (path.length > 1 ? path.replace(/\/+$/, '
 /** The package's language of `path` (`/en/kontakt` → `en`), or null for Swedish and languages it has no text for. */
 const langOf = (path: string): SiteLang | null => {
   const code = languageOfRoute(norm(path))
-  return code !== null && isSiteLang(code) ? code : null
+  return code !== null ? siteLangOf(code) : null
 }
 
 /**
@@ -67,7 +84,7 @@ const langOf = (path: string): SiteLang | null => {
 export function languagePages(paths: string[], embedPaths: string[], codes: string[], max = 5): { path: string; lang: SiteLang }[] {
   const embeds = new Set(embedPaths.map(norm))
   const out: { path: string; lang: SiteLang }[] = []
-  for (const lang of codes.filter(isSiteLang)) {
+  for (const lang of siteLangsOf(codes)) {
     const mine = paths.filter((p) => langOf(p) === lang)
     for (const [i, path] of mine.entries()) if (i < max || embeds.has(norm(path))) out.push({ path, lang })
   }
@@ -76,7 +93,7 @@ export function languagePages(paths: string[], embedPaths: string[], codes: stri
 
 /** The first of `paths` under each of `codes` the package speaks: clip adds them to its pages (#156). */
 export function firstLanguagePages(paths: string[], codes: string[]): string[] {
-  return codes.filter(isSiteLang).flatMap((lang) => {
+  return siteLangsOf(codes).flatMap((lang) => {
     const first = paths.find((p) => langOf(p) === lang)
     return first ? [first] : []
   })
