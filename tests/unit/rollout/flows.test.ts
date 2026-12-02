@@ -60,11 +60,12 @@ describe('FLOWS', () => {
   })
 
   test('steps: the numbering is shared; consent-banner and astro-consent-update run all but fonts (fonts when self-hosted), fonts-selfhost skips the banner-only 4 and 6', () => {
-    expect(STEPS).toEqual(['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'fonts', 'docker'])
+    // #156: language is step 10, after docker, so no other step's number moved.
+    expect(STEPS).toEqual(['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'fonts', 'docker', 'language'])
     expect(STEPS.filter((s) => !FLOWS['consent-banner'].steps.includes(s))).toEqual(['fonts'])
-    expect(STEPS.filter((s) => !FLOWS['fonts-selfhost'].steps.includes(s))).toEqual(['consent-paths', 'contrast'])
+    expect(STEPS.filter((s) => !FLOWS['fonts-selfhost'].steps.includes(s))).toEqual(['consent-paths', 'contrast', 'language'])
     // Sentry's bundle changes nothing visible: the banner-only steps and the fonts are skipped (fonts run when main self-hosts them).
-    expect(STEPS.filter((s) => !FLOWS['sentry-selfhost'].steps.includes(s))).toEqual(['consent-paths', 'contrast', 'fonts'])
+    expect(STEPS.filter((s) => !FLOWS['sentry-selfhost'].steps.includes(s))).toEqual(['consent-paths', 'contrast', 'fonts', 'language'])
     // The banner changes with the package: every banner step, fonts when the branch self-hosts them.
     expect(FLOWS['astro-consent-update'].steps).toEqual(FLOWS['consent-banner'].steps)
     expect(FLOWS['site-language'].steps).toEqual(FLOWS['consent-banner'].steps)

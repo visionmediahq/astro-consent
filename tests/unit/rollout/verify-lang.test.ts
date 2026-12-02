@@ -46,7 +46,7 @@ function siteDir(files: Record<string, string> = {}): string {
   return dir
 }
 
-function fake(o: { mainPkg?: string; mainLock?: string; diff?: string } = {}) {
+function fake(o: { mainPkg?: string; mainLock?: string; diff?: string; pages?: string[]; embedPages?: string[]; swedish?: Record<string, string[]> } = {}) {
   const calls: string[] = []
   const called: string[] = []
   const exec: Exec = async (cmd, args) => {
@@ -68,16 +68,20 @@ function fake(o: { mainPkg?: string; mainLock?: string; diff?: string } = {}) {
   }
   const ok = (path: string): RequestResult => ({ path, banner: true, banners: 1, blocked: [], errors: [], known: [], ok: true })
   const checks: Checks = {
-    pages: async () => ['/', '/karta', '/karta-efter-widget', '/finns-inte-x'],
+    pages: async () => o.pages ?? ['/', '/karta', '/karta-efter-widget', '/finns-inte-x'],
+    language: async (_base, pages) => (
+      called.push(`language ${pages.map((p) => `${p.path}:${p.lang}`).join(' ')}`),
+      pages.map(({ path, lang }) => ({ path, lang, found: o.swedish?.[path] ?? [], read: { banner: true, placeholders: 0, links: true } }))
+    ),
     daisyuiParts: () => [],
     // The demo report's embeds (detect found them there).
-    embedPages: async () => ['/karta', '/karta-efter-widget'],
+    embedPages: async () => o.embedPages ?? ['/karta', '/karta-efter-widget'],
     requests: async (_base, paths, opts) => paths.map((p) => ({ ...ok(p), banner: opts.expectBanner ? opts.expectBanner(p) : true })),
     consentPaths: async (_b, paths) => (
       called.push('consentPaths'),
       paths.map((path) => ({ path, visaLoadsOnlyClicked: true, rememberAutoShows: true, nekaLoadsNothing: true, filterKept: null, filter: 'none', openHref: null, notes: [] }))
     ),
-    clip: async (_b, paths) => (called.push('clip'), paths.map((path) => ({ path, width: 360, kind: 'button' as const, button: 'Neka', w: 80, boxW: 300, over: false, out: false, covered: false, cut: false, clipped: false }))),
+    clip: async (_b, paths) => (called.push(`clip ${paths.join(' ')}`), paths.map((path) => ({ path, width: 360, kind: 'button' as const, button: 'Neka', w: 80, boxW: 300, over: false, out: false, covered: false, cut: false, clipped: false }))),
     rootStyles: async () => ({}),
     embedBoxes: async () => [],
     contrast: async (_b, paths) => (
@@ -144,5 +148,47 @@ describe('verify step 1 on site-language (#156)', () => {
     const d = await verify(down, report(), { deps: fake({ diff: LANG_DIFF, mainLock: lockJson('^1.1.5', '1.1.5'), mainPkg: pkgJson('^1.1.5') }).deps })
     expect(steps(d)).toEqual([[1, 'lockfile', 'FAIL']])
     expect(evidence(down, '1-lockfile.txt')).toMatch(new RegExp(`${PKG} on main → branch: 1\\.1\\.5 → 1\\.1\\.4: DOWN`))
+  })
+})
+
+describe('verify step 10 language (#156)', () => {
+  const withLangs = (codes: string[]): Report => ({ ...report(), languages: { codes, astroI18n: false, policyPages: {} } })
+  const LANG_DIFF = 'package-lock.json\npackage.json\nsrc/layouts/Layout.astro\n'
+  const PAGES = ['/', '/karta', '/karta-efter-widget', '/en/', '/en/map', '/de/', '/finns-inte-x']
+
+  test('a site without English or German pages: step 10 skipped, nothing read', async () => {
+    const dir = siteDir()
+    const f = fake({ diff: LANG_DIFF })
+    const r = await verify(dir, report(), { deps: f.deps })
+    expect(steps(r).at(-1)).toEqual([10, 'language', 'skipped'])
+    expect(evidence(dir, '10-language.txt')).toContain('skipped: no English or German pages')
+    expect(f.called.some((c) => c.startsWith('language'))).toBe(false)
+  })
+
+  test('the pages of each language are read; clip measures the first of each, consent-paths names the first with an embed', async () => {
+    const dir = siteDir()
+    const f = fake({ diff: LANG_DIFF, pages: PAGES, embedPages: ['/karta', '/karta-efter-widget', '/en/map'] })
+    const r = await verify(dir, withLangs(['de', 'en']), { deps: f.deps })
+    expect(steps(r).at(-1)).toEqual([10, 'language', 'pass'])
+    expect(f.called).toContain('language /de/:de /en/:en /en/map:en')
+    expect(f.called).toContain('clip / /karta /karta-efter-widget /en/map /de/ /en/')
+    expect(evidence(dir, '4-consent-paths.txt')).toContain('first page with an embed per language: /en/map')
+    expect(evidence(dir, '10-language.txt')).toContain('/en/map (en): ok')
+  })
+
+  test('Swedish text on an English page fails the step, naming it', async () => {
+    const dir = siteDir()
+    const f = fake({ diff: LANG_DIFF, pages: PAGES, embedPages: ['/karta', '/karta-efter-widget', '/en/map'], swedish: { '/en/map': ['Visa alltid innehåll från'] } })
+    const r = await verify(dir, withLangs(['en']), { deps: f.deps })
+    expect(steps(r).at(-1)).toEqual([10, 'language', 'FAIL'])
+    expect(r.pass).toBe(false)
+    expect(evidence(dir, '10-language.txt')).toContain('/en/map (en): SWEDISH: "Visa alltid innehåll från"')
+  })
+
+  test('languages detect found but no built page of them: FAIL, not a silent pass', async () => {
+    const dir = siteDir()
+    const r = await verify(dir, withLangs(['en']), { deps: fake({ diff: LANG_DIFF }).deps })
+    expect(steps(r).at(-1)).toEqual([10, 'language', 'FAIL'])
+    expect(evidence(dir, '10-language.txt')).toContain('detect found en pages, but none is among the built pages')
   })
 })

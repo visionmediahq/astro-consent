@@ -11,6 +11,8 @@ import { compareEmbedHeights, type EmbedBox } from '../../../ci/rollout/checks/e
 import { extractLinks, listPages, MISSING_PREFIX } from '../../../ci/rollout/checks/pages'
 import { blockUmami, freshPage, isBlocked, isSentryEntry, isUmamiUrl, notRequested, umamiScriptSrcs } from '../../../ci/rollout/checks/requests'
 import { type Rgb, wcagContrast } from '../../../ci/rollout/lib/colour'
+import { firstLanguagePages, fragmentsIn, languagePages, swedishFragments } from '../../../ci/rollout/checks/language'
+import { TEXTS } from '../../../src/text/index'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -1160,5 +1162,65 @@ describe('consent paths: one-off Visa (#29)', () => {
   it('fails on the existing conditions', () => {
     for (const c of [{ declined: false }, { before: 1 }, { clicked: false }, { own: 2 }, { active: 2 }, { foreign: 1 }, { reloaded: 1 }, { afterReload: 1 }, { visible: false }] as Partial<VisaCounts>[])
       expect(visaOk(counts(c)), JSON.stringify(c)).toBe(false)
+  })
+})
+
+// #156: the language check's pure parts. The browser part runs only in checks.demo.ts.
+describe('language (#156)', () => {
+  it('swedishFragments: every sv.json string, cut at its {placeholders} and trimmed', () => {
+    const f = swedishFragments(TEXTS.sv)
+    expect(f).toContain('Acceptera alla')
+    expect(f).toContain('Neka')
+    expect(f).toContain('Visa alltid innehåll från')
+    expect(f).toContain('kan inte visas.')
+    // "Visa " of "Visa {name}" is a word that English shares (a Visa card): a cut piece needs 5 characters.
+    expect(f).not.toContain('Visa')
+    expect(f).not.toContain('Visa ')
+    expect(f).not.toContain('OK')
+    expect(f).not.toContain('')
+    expect(new Set(f).size).toBe(f.length)
+  })
+
+  it('swedishFragments: a fragment the page language also has is no evidence (German "Statistik")', () => {
+    expect(TEXTS.de.categories.statistics.label).toBe('Statistik')
+    expect(swedishFragments(TEXTS.sv)).toContain('Statistik')
+    expect(swedishFragments(TEXTS.sv, TEXTS.de)).not.toContain('Statistik')
+    expect(swedishFragments(TEXTS.sv, TEXTS.de)).toContain('Acceptera alla')
+    // No string of the English or German text is reported on its own page.
+    for (const lang of ['en', 'de'] as const) {
+      const own = JSON.stringify(TEXTS[lang])
+      expect(swedishFragments(TEXTS.sv, TEXTS[lang]).filter((x) => own.includes(x))).toEqual([])
+    }
+  })
+
+  it('fragmentsIn: the fragments found in any of the texts, in fragment order', () => {
+    const f = swedishFragments(TEXTS.sv, TEXTS.en)
+    expect(fragmentsIn(['Your choice\nAccept all\nDecline', 'Show Google Maps\nAlways show content from Google Maps'], f)).toEqual([])
+    expect(fragmentsIn(['Ditt val\nAcceptera alla\nNeka'], f)).toEqual(expect.arrayContaining(['Acceptera alla', 'Neka']))
+    // A mixed page: English banner, Swedish placeholder.
+    expect(fragmentsIn(['Accept all', 'Visa alltid innehåll från Google Maps'], f)).toEqual(['Visa alltid innehåll från'])
+  })
+
+  it('languagePages: per language, the first five pages under /<lang> plus every one with an embed; region and unsupported codes left out', () => {
+    const paths = ['/', '/om', '/en/', '/en/a', '/en/b', '/en/c', '/en/d', '/en/e', '/en/map', '/de', '/de/kontakt', '/fr/', '/engelska', '/finns-inte-x']
+    expect(languagePages(paths, ['/karta', '/en/map', '/de/kontakt'], ['de', 'en', 'fr'])).toEqual([
+      { path: '/de', lang: 'de' },
+      { path: '/de/kontakt', lang: 'de' },
+      { path: '/en/', lang: 'en' },
+      { path: '/en/a', lang: 'en' },
+      { path: '/en/b', lang: 'en' },
+      { path: '/en/c', lang: 'en' },
+      { path: '/en/d', lang: 'en' },
+      { path: '/en/map', lang: 'en' },
+    ])
+    expect(languagePages(paths, [], [])).toEqual([])
+    expect(languagePages(['/', '/en-gb/x'], [], ['en-gb'])).toEqual([])
+  })
+
+  it('firstLanguagePages: the first page of each language, for clip; the first with an embed, for consent-paths', () => {
+    const paths = ['/', '/de/x', '/en/', '/en/map', '/de/karte']
+    expect(firstLanguagePages(paths, ['de', 'en'])).toEqual(['/de/x', '/en/'])
+    expect(firstLanguagePages(['/en/map', '/de/karte'], ['de', 'en'])).toEqual(['/de/karte', '/en/map'])
+    expect(firstLanguagePages(['/'], ['en'])).toEqual([])
   })
 })

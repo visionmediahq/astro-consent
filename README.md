@@ -644,8 +644,19 @@ npx tsx ci/rollout/run.ts help
   is refused. Pool rows without `services` are re-detected, and `select` strata are
   `consent`/`notice`.
 - **Verify on the flows.** The steps keep their numbers in every flow: 1 lockfile, 2 build,
-  3 requests, 4 consent-paths, 5 clip, 6 contrast, 7 screenshots, 8 fonts, 9 docker. On
-  `fonts-selfhost`, 4 and 6 (banner only) are recorded as skipped; step 1 requires `package.json`
+  3 requests, 4 consent-paths, 5 clip, 6 contrast, 7 screenshots, 8 fonts, 9 docker, 10 language
+  (#156; after docker, so no number moved). Step 10 runs on `consent-banner`,
+  `astro-consent-update` and `site-language` when `report.languages` has `en` or `de` (else it is
+  skipped, "no English or German pages"): the first five built pages of each language and every one
+  with an embed, each in a fresh context at 1280 px, settings view opened; a page fails when the
+  visible text or an `aria-label` of the banner, an embed placeholder or the privacy links holds a
+  piece of `sv.json` (`swedishFragments`: each string cut at its `{placeholders}`, trimmed, whole
+  strings from 4 characters and cut pieces from 5, minus any the page's own language also has, such
+  as German "Statistik"). The site's own text in a placeholder is not checked; the PR body lists it.
+  Detect's languages with none of their pages built fail the step. Step 5 also measures the first
+  page of each language, and step 4 already covers every embed page, those of each language
+  included. On
+  `fonts-selfhost`, 4, 6 and 10 (banner only) are recorded as skipped; step 1 requires `package.json`
   and `package-lock.json` to be exactly main's and allows only the files the fonts commit writes or
   edits (`src/styles/fonts.css`, `public/fonts/**`, the CSS entry, and the files `report.fonts`
   found the loads and CSPs in). A site without the banner on main expects no banner, skips 5,

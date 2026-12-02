@@ -24,7 +24,8 @@ import { SENTRY_BRANCH } from './wire/sentry'
 import { UPDATE_BRANCH } from './wire/update'
 
 /** verify's steps, in order; the number of a step is its place here (1-based) in every flow. */
-export const STEPS = ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'fonts', 'docker'] as const
+// `language` (#156) came after docker: it is step 10, so every other step keeps its number.
+export const STEPS = ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'fonts', 'docker', 'language'] as const
 export type StepName = (typeof STEPS)[number]
 
 export type FlowBranch = typeof BRANCH | typeof FONTS_BRANCH | typeof UPDATE_BRANCH | typeof SENTRY_BRANCH | typeof LANG_BRANCH
@@ -60,7 +61,7 @@ export const FLOWS: Record<FlowBranch, Flow> = {
     title: 'Samtyckesbanner (astro-consent)',
     ownTitles: ['Samtyckesbanner (astro-consent)', 'Samtyckesbanner (astro-consent 1.0)'],
     template: join(import.meta.dirname, 'pr-body.sv.md'),
-    steps: ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'docker'],
+    steps: ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'docker', 'language'],
     skipWhy: 'no self-hosted fonts on the branch (no src/styles/fonts.css from this tool)',
     others: [FONTS_BRANCH, UPDATE_BRANCH, SENTRY_BRANCH, LANG_BRANCH],
     selfHosting: false,
@@ -82,7 +83,7 @@ export const FLOWS: Record<FlowBranch, Flow> = {
     ownTitles: ['Uppdatera astro-consent'],
     template: join(import.meta.dirname, 'pr-body.update.sv.md'),
     // The banner, its texts and its styles change with the package: every banner step runs.
-    steps: ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'docker'],
+    steps: ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'docker', 'language'],
     skipWhy: 'no self-hosted fonts on the branch (no src/styles/fonts.css from this tool)',
     others: [BRANCH, FONTS_BRANCH, SENTRY_BRANCH, LANG_BRANCH],
     selfHosting: false,
@@ -105,7 +106,7 @@ export const FLOWS: Record<FlowBranch, Flow> = {
     ownTitles: ['Samtyckesbannern på sajtens språk'],
     template: join(import.meta.dirname, 'pr-body.lang.sv.md'),
     // The banner's text and wording change on the other language's pages: every banner step runs.
-    steps: ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'docker'],
+    steps: ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'docker', 'language'],
     skipWhy: 'no self-hosted fonts on the branch (no src/styles/fonts.css from this tool)',
     others: [BRANCH, FONTS_BRANCH, UPDATE_BRANCH, SENTRY_BRANCH],
     selfHosting: false,

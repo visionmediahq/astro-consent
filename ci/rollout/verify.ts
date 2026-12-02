@@ -34,6 +34,10 @@
 //                 character shown in a self-hosted family within its kept unicode-ranges
 //   9 docker      the pushed branch cloned clean, built with its Dockerfile, steps 3–4 (and 8's
 //                 requests) against it
+//  10 language    on a site with English or German pages (#156): no Swedish text of the package
+//                 in the banner (both views), a placeholder or the privacy links of the first five
+//                 pages of each language and every one with an embed; clip (5) also measures the
+//                 first page of each language. Skipped on a site without them
 //
 // `main` is built in a git worktree beside the clone (`<clone>-main`), so its node_modules and dist
 // never sit inside the site where Tailwind's source scan or tsc could see them.
@@ -48,6 +52,7 @@ import { type ClipResult, checkClip } from './checks/clip'
 import { type RootStyles, checkRootStyles, diffRootStyles } from './checks/root-styles'
 import { type ConsentPathResult, checkConsentPaths } from './checks/consent-paths'
 import { type ContrastRow, checkContrast, formatContrast } from './checks/contrast'
+import { checkLanguage, firstLanguagePages, languagePages, type LanguageResult, swedishFragments } from './checks/language'
 import { checkEmbedBoxes, compareEmbedHeights, type EmbedBox } from './checks/embed-size'
 import {
   checkCoverage,
@@ -67,7 +72,9 @@ import { fontsCheckPaths, isCmsAdminRoute, listPages, MISSING_PREFIX } from './c
 import { checkRequests, formatRequests, isSentryEntry, type RequestResult } from './checks/requests'
 import { checkSentrySource } from './checks/sentry'
 import { shots } from './checks/shots'
-import { isRoute, routeOf } from './detect/structure'
+import { isRoute, isSiteLang, routeOf } from './detect/structure'
+import { languagesOfReport } from './lib/report'
+import { TEXTS } from '../../src/text/index'
 import { DockerDown, dockerCheck, dockerDownMessage } from './docker'
 import { type Exec, type ExecResult, exec as realExec, tail } from './lib/exec'
 import { builtCss, neededParts, type Part, partsMissingFromBuild } from './lib/daisyui'
@@ -78,7 +85,7 @@ import { diskSite } from './lib/site-files'
 import { toolLine, type ToolVersion, toolVersion } from './lib/tool-version'
 import { isUp, type Preview, previewLog, ssrEntry, startPreview } from './preview'
 import { type Flow, FLOWS, flowOf, FONTS_MARKER, isToolFontsCss, statePath, STEPS, type StepName } from './flows'
-import type { Report, StepResult, VerifyResult } from './types'
+import type { Report, SiteLang, StepResult, VerifyResult } from './types'
 import type { ServiceSlug } from '../../src/services'
 import { CHROME_UA, FONTS_CSS, FONTS_DIR, type FontFetch, httpFetch } from './wire/fonts'
 import { SENTRY_BRANCH } from './wire/sentry'
@@ -110,6 +117,8 @@ export interface Checks {
   shots(base: string, paths: string[], outDir: string): Promise<string[]>
   /** Step 8: every path at `widths` (default 360 and 1280), Google Fonts blocked and counted. */
   fonts(base: string, paths: string[], opts?: { widths?: number[] }): Promise<FontsPage[]>
+  /** Step 10 (#156): the package's Swedish text found on each page of another language. */
+  language(base: string, pages: { path: string; lang: SiteLang }[]): Promise<LanguageResult[]>
   /** Step 2: the daisyUI parts the banner uses that have no rule in the CSS built into `distDir` (#101). */
   daisyuiParts(distDir: string): Part[]
   close(): Promise<void>
@@ -209,6 +218,7 @@ export function browserChecks(): Checks {
     contrast: async (base, paths) => checkContrast(await get(), base, paths, { stub: true }),
     shots: async (base, paths, outDir) => shots(await get(), base, paths, outDir, [360, 1280], { stub: true }),
     fonts: async (base, paths, opts) => checkFonts(await get(), base, paths, { stub: true, block: true, ...(opts?.widths ? { widths: opts.widths } : {}) }),
+    language: async (base, pages) => checkLanguage(await get(), base, pages, (lang) => swedishFragments(TEXTS.sv, TEXTS[lang]), { stub: true }),
     daisyuiParts: (distDir) => partsMissingFromBuild(builtCss(distDir)),
     async close() {
       if (browser) await (await browser).close()
@@ -496,6 +506,8 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
   }
 
   const ssr = demo || report.astro.output === 'server'
+  // #156: the site's other languages the banner speaks (en, de).
+  const langCodes = languagesOfReport(report).codes.filter(isSiteLang)
   const known = embedRoutes(report)
   const filters = filterRoutes(report)
   const expectFilter = filters.size ? (p: string) => filters.get(norm(p)) ?? null : undefined
@@ -796,6 +808,9 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
         const pass = report.classification !== 'consent' && lost.length === 0
         return { pass, lines: [...lines, pass ? 'no embed pages: nothing to check' : 'a consent site with no embed on any built page'] }
       }
+      // #156: every embed page is checked, so the first of each language with one is among them.
+      const firstLang = firstLanguagePages(mapPages, langCodes)
+      if (firstLang.length) lines.push(`first page with an embed per language: ${firstLang.join(' ')}`)
       const r = consentPathLines(await (await getChecks()).consentPaths(branch!.url, mapPages, { expectFilter }))
       return { pass: r.pass && lost.length === 0, lines: [...lines, ...r.lines] }
     },
@@ -803,7 +818,8 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
     async clip() {
       if (!bannerOnMain) return { pass: true, skipped: true, lines: ['skipped: main has no banner, so there is no banner button to measure'] }
       const c = await getChecks()
-      const rows = await c.clip(branch!.url, [...new Set(['/', ...mapPages])])
+      // #156: English labels are longer, so the first page of each other language is measured too.
+      const rows = await c.clip(branch!.url, [...new Set(['/', ...mapPages, ...firstLanguagePages(paths, langCodes)])])
       // A page that already scrolls sideways on main (a site's own wide hamburger) is not the
       // banner's doing: main is measured for those paths, and only a wider branch fails.
       // Site-wide styles (daisyUI's scrollbar and :root background, site 1243331215) are compared with
@@ -911,6 +927,23 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
       const covLines = [...coverageLines(coverage), ...shippedNotes(checkCoverage(shippedTexts(pages, shippedStrings(client)), declared, google))]
       lines.push(covLines.length ? 'character coverage:' : 'character coverage: every character shown is in a kept face', ...covLines.map((l) => `  ${l}`))
       return { pass: mentions.length === 0 && pages.length > 0 && judged.every((j) => j.ok) && coverage.missing.length === 0, lines }
+    },
+
+    async language() {
+      if (langCodes.length === 0) return { pass: true, skipped: true, lines: ['skipped: no English or German pages'] }
+      const pages = languagePages(paths, mapPages, langCodes)
+      if (pages.length === 0) {
+        return { pass: false, lines: [`detect found ${langCodes.join(', ')} pages, but none is among the built pages: ${paths.join(' ')}`] }
+      }
+      const rows = await (await getChecks()).language(branch!.url, pages)
+      const lines = [`pages (${pages.length}): ${pages.map((p) => `${p.path} (${p.lang})`).join(' ')}`]
+      for (const r of rows) {
+        const read = `banner ${r.read.banner ? 'read' : 'not shown'}, ${r.read.placeholders} placeholders, links ${r.read.links ? 'read' : 'not shown'}`
+        lines.push(`${r.path} (${r.lang}): ${r.found.length ? `SWEDISH: ${r.found.map((f) => `"${f}"`).join(', ')}` : 'ok'} (${read})`)
+      }
+      const missing = pages.filter((p) => !rows.some((r) => r.path === p.path))
+      lines.push(...missing.map((p) => `${p.path}: not read`))
+      return { pass: missing.length === 0 && rows.every((r) => r.found.length === 0), lines }
     },
 
     async docker() {
