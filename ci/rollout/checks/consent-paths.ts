@@ -66,6 +66,47 @@ export interface RememberCounts {
   banner: boolean
 }
 
+export interface VisaCounts {
+  /** Neka was clicked in a banner that was really shown. */
+  declined: boolean
+  /** Registry requests before the click (must be 0). */
+  before: number
+  /** The clicked embed got data-active. */
+  clicked: boolean
+  /** The clicked embed is a script widget ([data-script]). */
+  widget: boolean
+  /** Iframes inside the clicked embed. */
+  own: number
+  /** Active embeds on the page, and active iframe embeds (not widgets) among them. */
+  active: number
+  activeIframes: number
+  /** Iframes on the page that are inside an embed or load from a registry host (#29). */
+  pageIframes: number
+  /** Registry requests after the click that belong to another service. */
+  foreign: number
+  /** Active embeds plus embed iframes after the reload, and registry requests during it. */
+  reloaded: number
+  afterReload: number
+  /** The loaded iframe is at least MIN_SIDE px each way (always true for a widget). */
+  visible: boolean
+}
+
+/**
+ * A one-off Visa loads the clicked embed and nothing else. For an iframe embed the page's iframes
+ * are counted too, not only [data-active]: a second same-service iframe without data-active would
+ * otherwise go unnoticed (#29). A widget may add iframes of its own, so they are not counted for it.
+ */
+export const visaOk = (c: VisaCounts): boolean =>
+  c.declined &&
+  c.before === 0 &&
+  c.clicked &&
+  (c.widget || (c.own === 1 && c.pageIframes === c.activeIframes)) &&
+  c.active === 1 &&
+  c.foreign === 0 &&
+  c.reloaded === 0 &&
+  c.afterReload === 0 &&
+  c.visible
+
 /** Remembering service S grants S only: every S embed loads, nothing else does, no banner. */
 export const rememberOk = (c: RememberCounts): boolean => c.clicked && c.same > 0 && c.sameActive === c.same && c.otherActive === 0 && !c.banner
 
@@ -126,6 +167,11 @@ async function visaOnlyClicked(browser: Browser, base: string, path: string, stu
     const widget = (await first.getAttribute('data-script')) !== null
     const own = await first.locator('iframe').count()
     const total = await active(page).count()
+    const activeIframes = await page.locator('[data-consent-embed][data-active]:not([data-script])').count()
+    const frameSrcs = await page.locator('iframe').evaluateAll((fs) =>
+      fs.map((f) => ({ inEmbed: !!f.closest('[data-consent-embed]'), src: (f as HTMLIFrameElement).src })),
+    )
+    const pageIframes = frameSrcs.filter((f) => f.inEmbed || (f.src && matchesRegistry(f.src) !== null)).length
     const filter = own && !widget ? await first.locator('iframe').first().evaluate((f) => getComputedStyle(f).filter) : 'none'
     // The loaded iframe's layout box must have a real size: a site rule can collapse it to nothing
     // (site 1243335100). offsetWidth/Height ignore transforms, so an entrance animation cannot shrink it.
@@ -141,10 +187,10 @@ async function visaOnlyClicked(browser: Browser, base: string, path: string, stu
     await open(page, base, path)
     const reloaded = (await active(page).count()) + (await iframes(page).count())
     const afterReload = hits.length - afterClick
-    const ok = declined && before === 0 && clicked && (widget || own === 1) && total === 1 && foreign.length === 0 && reloaded === 0 && afterReload === 0 && visible
+    const ok = visaOk({ declined, before, clicked, widget, own, active: total, activeIframes, pageIframes, foreign: foreign.length, reloaded, afterReload, visible })
     if (!ok) {
       notes.push(
-        `visa: before click blocked=${before}; clicked ${service} data-active=${clicked} iframe=${own}${size ? ` ${size.w}x${size.h}px` : ''}, active on page=${total} of ${count} embeds; ` +
+        `visa: before click blocked=${before}; clicked ${service} data-active=${clicked} iframe=${own}${size ? ` ${size.w}x${size.h}px` : ''}, active on page=${total} of ${count} embeds; iframes on page=${pageIframes} for ${activeIframes} active iframe embeds; ` +
           `other services=${JSON.stringify(foreign.slice(0, 3))}; after reload active+iframes=${reloaded} blocked=${afterReload}`,
       )
     }

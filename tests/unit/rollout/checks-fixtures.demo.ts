@@ -111,6 +111,8 @@ const FIXTURES: Record<string, string> = {
   sticky: embedPage(`add(el); localStorage.setItem('sticky', '1')`, `if (localStorage.getItem('sticky')) document.querySelectorAll('[data-consent-embed]').forEach(add)`),
   other: embedPage(`add(el); const s = document.createElement('script'); s.src = '${PIXEL}'; document.head.appendChild(s)`),
   oneoff: embedPage(`add(el)`),
+  // #29: a second map iframe appears in the other embed, without data-active on it.
+  twoframes: embedPage(`add(el); const f = document.createElement('iframe'); f.src = '${MAPS}'; document.querySelector('#b').appendChild(f)`),
   // A loaded map keeps fetching tiles until the page goes away (a client PR live: tile and RPC
   // requests from the old map fired as the reload started and were counted as "after reload").
   // Visa that leaves no embed behind but makes the reloaded page request the registry anyway.
@@ -368,6 +370,10 @@ try {
   {
     const r = await paths('/other/')
     expect(!r.visaLoadsOnlyClicked, '/other/ Visa that loads another service fails', r)
+  }
+  {
+    const r = await paths('/twoframes/')
+    expect(!r.visaLoadsOnlyClicked && r.notes.some((n) => /iframes on page=2/.test(n)), '/twoframes/ a second same-service iframe without data-active fails (#29)', r)
   }
   {
     const r = await paths('/flat/')

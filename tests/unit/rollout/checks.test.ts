@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { rememberCandidates, rememberOk, type RememberCounts } from '../../../ci/rollout/checks/consent-paths'
+import { rememberCandidates, rememberOk, type RememberCounts, visaOk, type VisaCounts } from '../../../ci/rollout/checks/consent-paths'
 import { diffRootStyles } from '../../../ci/rollout/checks/root-styles'
 import { type BgImage, contrastRows, coversBackground, formatContrast, gradientStops, measureContrast, pendingColours, type RawContrast, type RawVeil, veilColours } from '../../../ci/rollout/checks/contrast'
 import { compareEmbedHeights, type EmbedBox } from '../../../ci/rollout/checks/embed-size'
@@ -1134,5 +1134,25 @@ describe('consent paths: Visa alltid pairing', () => {
     expect(rememberOk(counts({ same: 0, sameActive: 0 }))).toBe(false)
     expect(rememberOk(counts({ clicked: false }))).toBe(false)
     expect(rememberOk(counts({ banner: true }))).toBe(false)
+  })
+})
+
+describe('consent paths: one-off Visa (#29)', () => {
+  const counts = (c: Partial<VisaCounts> = {}): VisaCounts => ({
+    declined: true, before: 0, clicked: true, widget: false, own: 1, active: 1, activeIframes: 1, pageIframes: 1,
+    foreign: 0, reloaded: 0, afterReload: 0, visible: true, ...c,
+  })
+  it('passes when the clicked iframe embed is the only active embed and the only iframe', () => {
+    expect(visaOk(counts())).toBe(true)
+  })
+  it('fails when a second iframe of the service appears without data-active (in another embed or outside one)', () => {
+    expect(visaOk(counts({ pageIframes: 2 }))).toBe(false)
+  })
+  it('a widget may add iframes of its own: the page count is not asserted for it', () => {
+    expect(visaOk(counts({ widget: true, own: 0, activeIframes: 0, pageIframes: 2 }))).toBe(true)
+  })
+  it('fails on the existing conditions', () => {
+    for (const c of [{ declined: false }, { before: 1 }, { clicked: false }, { own: 2 }, { active: 2 }, { foreign: 1 }, { reloaded: 1 }, { afterReload: 1 }, { visible: false }] as Partial<VisaCounts>[])
+      expect(visaOk(counts(c)), JSON.stringify(c)).toBe(false)
   })
 })
