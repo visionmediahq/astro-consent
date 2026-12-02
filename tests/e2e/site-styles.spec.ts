@@ -1,7 +1,7 @@
 // What a site's own CSS can do to the package's markup, and what the package must survive.
 import { expect, test, type Locator } from '@playwright/test'
 import { parseColour, wcagContrast } from '../../ci/rollout/lib/colour'
-import { action, banner, stub } from './helpers'
+import { NOTICE, action, banner, stub } from './helpers'
 
 /**
  * The colour of `property` on `el` as it is painted, and the background behind it: the element's
@@ -81,7 +81,7 @@ test.describe('site styles', () => {
 
   // #161: a site whose theme gives h1/h2 a display font (Fraunces, in the pre-QA report) drew the banner's
   // title in it. The title is a label, not a section of the page: no heading, and the body's font.
-  for (const [mode, url] of [['consent', '/'], ['notice', 'http://localhost:4322/']] as const) {
+  for (const [mode, url] of [['consent', '/'], ['notice', `${NOTICE}/`]] as const) {
     test(`the ${mode} banner adds no heading to the page and its title keeps the body font under a site's heading font`, async ({ page, context }) => {
       await stub(context)
       await page.goto(url)
