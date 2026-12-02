@@ -124,13 +124,22 @@ describe('detectCss', () => {
   // #101: the daisyUI parts the banner uses, from the @plugin block in the entry or another src CSS file.
   test('daisyui: the plugin block is read from the entry and src CSS', () => {
     const bare = inline({ 'src/styles/global.css': '@import "tailwindcss";\n@plugin "daisyui";\n' })
-    expect(detectCss(bare).daisyui).toEqual({ plugin: true, missing: [], prefix: '', ownClasses: [] })
+    expect(detectCss(bare).daisyui).toEqual({ plugin: true, blocks: 1, missing: [], prefix: '', ownClasses: [] })
     const split = inline({
       'src/styles/global.css': '@import "tailwindcss";\n@import "./daisy.css";\n',
       'src/styles/daisy.css': '@plugin "daisyui" {\n  include: button;\n}\n.card { padding: 2rem; }\n',
     })
     expect(detectCss(split).daisyui).toMatchObject({ plugin: true, missing: ['card', 'toggle', 'badge', 'link', 'checkbox'], ownClasses: ['card'] })
     expect(detectCss(inline({ 'src/styles/global.css': '@import "tailwindcss";\n' })).daisyui!.plugin).toBe(false)
+  })
+
+  test('daisyui: a missing part used as a class in src markup is the site\'s own (#101, wire refuses it)', () => {
+    const site = inline({
+      'src/styles/global.css': '@import "tailwindcss";\n@plugin "daisyui" { include: button; }\n',
+      'src/components/Price.astro': '<div class="card p-4"><span class="badge-row">x</span></div>\n',
+      'node_modules/x/Card.astro': '<div class="toggle"></div>\n',
+    })
+    expect(detectCss(site).daisyui).toMatchObject({ blocks: 1, ownClasses: ['card'] })
   })
 
   test('primary inside a daisyui theme block', () => {

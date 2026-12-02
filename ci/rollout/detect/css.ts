@@ -55,13 +55,25 @@ function layoutStyles(files: SiteFiles): string[] {
   return out
 }
 
+/** The Tailwind CSS entry: the CSS file that imports tailwindcss. */
+export function cssEntryOf(files: SiteFiles): string | null {
+  return files.list('**/*.css').find((p) => /@import\s+["']tailwindcss(?:\/[^"']*)?["']/.test(files.read(p))) ?? null
+}
+
+/** The CSS detect reads the site's styles from: the entry first, then every other CSS file under src/. */
+export function siteCssPaths(files: SiteFiles, entry: string | null): string[] {
+  const src = files.list('src/**/*.css').filter((p) => p !== entry)
+  return entry ? [entry, ...src] : src
+}
+
+/** The site's own components and pages, for the class names they use (#101). */
+export const siteMarkupTexts = (files: SiteFiles): string[] =>
+  files.list('src/**/*.{astro,html,jsx,tsx,svelte,vue,md,mdx}').map((p) => files.read(p))
+
 export function detectCss(files: SiteFiles): Report['css'] {
   const lock = lockOf(files)
-  const cssFiles = files.list('**/*.css')
-  const entry = cssFiles.find((p) => /@import\s+["']tailwindcss(?:\/[^"']*)?["']/.test(files.read(p))) ?? null
-  const ordered = entry ? [entry, ...cssFiles.filter((p) => p !== entry && p.startsWith('src/'))] : cssFiles.filter((p) => p.startsWith('src/'))
-
-  const texts = ordered.map((p) => files.read(p))
+  const entry = cssEntryOf(files)
+  const texts = siteCssPaths(files, entry).map((p) => files.read(p))
   const seen = new Set<string>()
   const primaries: string[] = []
   for (const css of [...texts, ...layoutStyles(files)]) {
@@ -77,6 +89,6 @@ export function detectCss(files: SiteFiles): Report['css'] {
     tailwindMajor: lock ? majorOf(lock, 'tailwindcss') : null,
     daisyuiMajor: lock ? majorOf(lock, 'daisyui') : null,
     primaries,
-    daisyui: readDaisyuiPlugin(texts),
+    daisyui: readDaisyuiPlugin(texts, siteMarkupTexts(files)),
   }
 }

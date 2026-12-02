@@ -84,15 +84,19 @@ export function classify(f: Findings): { classification: Classification; reasons
     if (!daisy.plugin) add(`daisyui is installed but no CSS file loads it: add @plugin "daisyui" to ${f.css.entry ?? 'the CSS entry'}`)
     if (daisy.prefix) add(`daisyui prefix "${daisy.prefix}": the banner uses unprefixed class names`)
     const missing = neededParts(daisy.missing, servicesOf(f, f.wired).length > 0)
-    if (missing.length > 0) {
-      const own = daisy.ownClasses
-        .filter((c) => missing.some((p) => PARTS[p].base === c))
-        .map((c) => `.${c}`)
-        .join(', ')
-      add(
-        `daisyui include/exclude leaves out ${missing.join(', ')}, which the banner uses: add them to the @plugin "daisyui" list` +
-          (own ? ` (the site styles ${own} itself, which daisyUI would restyle: scope it to the banner instead)` : ''),
-      )
+    // Wire adds them to a single list (wire/daisyui.ts); only what it cannot do is a reason. A
+    // report stored before blocks were counted keeps the reason.
+    const own = daisy.ownClasses
+      .filter((c) => missing.some((p) => PARTS[p].base === c))
+      .map((c) => `.${c}`)
+      .join(', ')
+    if (missing.length > 0 && (own || daisy.blocks !== 1)) {
+      const why = own
+        ? ` (the site uses ${own} itself, which daisyUI would restyle: scope it to the banner instead)`
+        : daisy.blocks !== undefined
+          ? ` (${daisy.blocks} @plugin "daisyui" blocks: wire edits only one)`
+          : ''
+      add(`daisyui include/exclude leaves out ${missing.join(', ')}, which the banner uses: add them to the @plugin "daisyui" list${why}`)
     }
   }
 

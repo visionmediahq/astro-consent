@@ -17,6 +17,7 @@ exports[`detect > pilot site-1218869363: consent, matching the committed snapsho
   },
   "css": {
     "daisyui": {
+      "blocks": 1,
       "missing": [],
       "ownClasses": [],
       "plugin": true,
@@ -163,6 +164,7 @@ exports[`detect > pilot site-1243335919: consent, matching the committed snapsho
   },
   "css": {
     "daisyui": {
+      "blocks": 1,
       "missing": [],
       "ownClasses": [],
       "plugin": true,
@@ -334,6 +336,7 @@ exports[`detect > pilot site-1243511314: consent, matching the committed snapsho
   },
   "css": {
     "daisyui": {
+      "blocks": 1,
       "missing": [],
       "ownClasses": [],
       "plugin": true,
@@ -454,6 +457,7 @@ exports[`detect > pilot site-1245311266: consent, matching the committed snapsho
   },
   "css": {
     "daisyui": {
+      "blocks": 1,
       "missing": [],
       "ownClasses": [],
       "plugin": true,
@@ -603,6 +607,7 @@ exports[`detect > pilot site-1271984151: needs-human, matching the committed sna
   },
   "css": {
     "daisyui": {
+      "blocks": 1,
       "missing": [],
       "ownClasses": [],
       "plugin": true,
@@ -758,6 +763,7 @@ exports[`detect > pilot site-1277834673: needs-human, matching the committed sna
   },
   "css": {
     "daisyui": {
+      "blocks": 1,
       "missing": [],
       "ownClasses": [],
       "plugin": true,
@@ -910,6 +916,7 @@ exports[`detect > pilot site-1286040212: notice, matching the committed snapshot
   },
   "css": {
     "daisyui": {
+      "blocks": 1,
       "missing": [],
       "ownClasses": [],
       "plugin": true,

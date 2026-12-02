@@ -550,3 +550,30 @@ describe('run.ts wire', () => {
     await expect(runWire(dir, { sentry: false, dryRun: true })).rejects.toThrow(/run detect first/)
   })
 })
+
+// #101: a daisyUI list without the banner's parts is no longer needs-human; planWire adds them.
+describe('daisyUI include list without the banner parts (#101)', () => {
+  const site = 'site-1218869363'
+  const css = 'src/styles/global.css'
+  const before = fixtureSite(join(FIXTURES, site, 'before'))
+  const withPlugin = (plugin: string): SiteFiles => overlay(before, { [css]: before.read(css).replace('@plugin "daisyui";', plugin) })
+
+  test('detect gives no reason, and the plan adds the parts next to the rest of the wiring', () => {
+    const files = withPlugin('@plugin "daisyui" {\n  include: button, properties;\n}')
+    const { report, plan } = planFor(site, 'before', files)
+    expect(report.reasons).toEqual([])
+    const ok = okPlan(plan)
+    const out = applyEdits(files.read(css), ok.edits.filter((e) => e.file === css))
+    const parts = report.services.length > 0 ? 'card, toggle, badge, link, checkbox' : 'card, toggle, badge, link'
+    expect(out).toContain(`@plugin "daisyui" {\n  include: button, properties, ${parts};\n}`)
+    expect(out).toContain('@source "')
+  })
+
+  test('a page of its own with .btn while button is excluded: needs-human, naming .btn', () => {
+    const { report, plan } = planFor(site, 'before', withPlugin('@plugin "daisyui" { exclude: button; }'))
+    expect(report.reasons).toEqual([
+      'daisyui include/exclude leaves out button, which the banner uses: add them to the @plugin "daisyui" list (the site uses .btn itself, which daisyUI would restyle: scope it to the banner instead)',
+    ])
+    expect(plan.ok).toBe(false)
+  })
+})
