@@ -439,7 +439,8 @@ npx tsx ci/rollout/run.ts help
   the `ALLOWLIST` in `ci/rollout/lib/lockfile.ts`. Root fields npm copies from `package.json`
   (`name`, `version`, `engines`, `license`, `bin`, `funding`) may change only to exactly the branch
   `package.json`'s value: main's lockfile was stale (another `engines`, astro-starter's `name`) and
-  npm resynced it. daisyUI 5 (`REQUIRED`) may be added to `dependencies` where main had none: the
+  npm resynced it. For the same reason the `dev`, `optional` and `devOptional` flags may change on
+  any entry whose version and resolved URL do not, and nothing else in it does (#105). daisyUI 5 (`REQUIRED`) may be added to `dependencies` where main had none: the
   banner needs it, so a site without it gets it in its own commit (a client site). daisyUI's base
   styles then reach the whole site, so add it like this, with the primary set to the site's colour:
 

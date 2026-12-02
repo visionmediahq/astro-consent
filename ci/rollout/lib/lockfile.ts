@@ -110,6 +110,16 @@ function stripPkg(e: Entry, names: string[]): Entry {
   return { ...e, dependencies: deps }
 }
 
+/**
+ * The install-tree flags npm derives from the dependency graph. It rewrites them whenever it
+ * resyncs a stale lockfile (#105: site 1235561529 lost `dev: true` on 24 `@img/sharp-*` builds
+ * that a plain `npm install` on main drops too), so on an entry whose version and resolved URL
+ * are unchanged they are not a change to what gets installed.
+ */
+const FLAGS = ['dev', 'optional', 'devOptional']
+
+const flagValue = (v: unknown): string | null => (v === true ? 'true' : v === undefined ? 'none' : null)
+
 /** Root-entry fields npm copies from package.json on install. */
 const SYNCED_FIELDS = ['name', 'version', 'engines', 'license', 'bin', 'funding']
 
@@ -192,6 +202,8 @@ export function diffLock(
 
     const fields = changedFields(was, now)
     const notes: string[] = []
+    const flags: string[] = []
+    const sameTarball = was['version'] !== undefined && same(was['version'], now['version']) && same(was['resolved'], now['resolved'])
     const rest = fields.filter((f) => {
       if (rule?.changes.includes('dev') && f === 'dev' && was['dev'] === true && now['dev'] === undefined) {
         notes.push('dev flag removed')
@@ -205,8 +217,14 @@ export function diffLock(
         if (f === 'version') notes.push(`${String(was['version'])} → ${String(now['version'])}`)
         return false
       }
+      const [from, to] = [flagValue(was[f]), flagValue(now[f])]
+      if (FLAGS.includes(f) && sameTarball && from !== null && to !== null) {
+        flags.push(`${f}: ${from} → ${to}`)
+        return false
+      }
       return true
     })
+    if (flags.length) notes.push(`flags resynced by npm (${flags.join(', ')}; version and resolved unchanged)`)
     if (rest.length === 0) allowed.push(`${label}: ${notes.join(', ')}`)
     else {
       const version = fields.includes('version') ? `${String(was['version'])} → ${String(now['version'])}; ` : ''
