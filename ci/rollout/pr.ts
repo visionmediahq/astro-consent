@@ -65,13 +65,18 @@ const fill = (text: string, vars: Record<string, string>): string => text.replac
 
 const list = (items: string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} och ${items[items.length - 1]}`)
 
-/** Numbered test steps 2.. of the consent block: Neka, one step per service, then "Cookie-inställningar". */
+/**
+ * Numbered test steps 2.. of the consent block: Neka, one step per service, then "Cookie-inställningar".
+ * A service's step clicks the one-off "Visa" first, then reloads and ticks "Visa alltid" before
+ * clicking "Visa" again: the checkbox sits in the placeholder, which the content replaces (#143).
+ */
 function consentSteps(services: ServiceSlug[]): string {
   const steps = [
     'Klicka "Neka" och gå till en sida med externt innehåll: bara platshållare visas, inget innehåll laddas.',
     ...services.map((slug) => {
       const { name } = SERVICES[slug]
-      return `Klicka "${fill(sv.embed.show, { name })}": innehållet laddas. Kryssa "${fill(sv.embed.remember, { name })}" så laddas det direkt framöver.`
+      const show = fill(sv.embed.show, { name })
+      return `Klicka "${show}": innehållet laddas. Ladda om sidan: platshållaren visas igen. Kryssa "${fill(sv.embed.remember, { name })}" och klicka "${show}": efter nästa omladdning laddas innehållet direkt.`
     }),
     'Klicka "Cookie-inställningar" i sidfoten: bannern öppnas igen.',
   ]
@@ -152,6 +157,8 @@ export interface PrOptions {
 
 export interface PrResult {
   url: string
+  /** The PR was already open (the tool's own): its body was replaced with this run's (#143). */
+  updated: boolean
   /** Screenshots to copy: absolute source, destination relative to site-factory. */
   files: { from: string; to: string }[]
 }
@@ -196,8 +203,9 @@ export const familiesOf = (css: string): string[] => [...new Set(parseFontsCss(c
 /**
  * Opens the PR for the site in `dir` (on a branch of FLOWS, verified). Refuses while the other
  * flow has an open PR (they would conflict). Rebases onto origin/main first if it moved and
- * verifies again in full. An open PR from the branch with one of the flow's titles is returned as
- * it is; one with another title is someone else's and is refused.
+ * verifies again in full. An open PR from the branch with one of the flow's titles gets this run's
+ * body (`gh pr edit --body-file`, #143) and is returned; one with another title is someone else's
+ * and is refused.
  */
 export async function openPr(dir: string, opts: PrOptions): Promise<PrResult> {
   const exec = opts.exec ?? realExec
@@ -283,7 +291,6 @@ export async function openPr(dir: string, opts: PrOptions): Promise<PrResult> {
   if (open && !flow.ownTitles.includes(open.title)) {
     throw new Error(`an open PR from ${branch} is not this tool's: ${open.url} "${open.title}" (expected "${flow.title}"); resolve it by hand`)
   }
-  if (open) return { url: open.url, files }
 
   const body = renderBody(readFileSync(flow.template, 'utf8'), {
     kind,
@@ -303,8 +310,14 @@ export async function openPr(dir: string, opts: PrOptions): Promise<PrResult> {
   })
   const bodyFile = statePath(rollout, 'pr-body.md', branch)
   writeFileSync(bodyFile, body)
+  if (open) {
+    // #143: after a hand fix and a new verify, the screenshots, files and step results changed.
+    const edited = await exec('gh', ['pr', 'edit', open.url, '-R', repo, '--body-file', bodyFile], root)
+    if (edited.code !== 0) throw new Error(`gh pr edit failed, the body of ${open.url} is unchanged:\n${tail(edited.out)}`)
+    return { url: open.url, updated: true, files }
+  }
   const created = await exec('gh', ['pr', 'create', '-R', repo, '-H', branch, '-B', 'main', '-t', flow.title, '-F', bodyFile], root)
   const link = created.out.trim().split('\n').pop() ?? ''
   if (created.code !== 0 || !/^https:\/\/github\.com\//.test(link)) throw new Error(`gh pr create failed:\n${tail(created.out)}`)
-  return { url: link, files }
+  return { url: link, updated: false, files }
 }

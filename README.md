@@ -370,7 +370,8 @@ npx tsx ci/rollout/run.ts help
   the banner and, when the site loads Google Fonts the tool can self-host, a second one for them
   (`--no-fonts` skips it; below), then, when it loads Sentry's bundle from a CDN, one that
   self-hosts it (`--no-sentry` skips it; below);
-  `verify` runs the build and browser checks; `pr` opens the PR; `live baseline` records the live
+  `verify` runs the build and browser checks; `pr` opens the PR (rerun on the tool's own open PR,
+  it replaces the body with this run's and says so); `live baseline` records the live
   site before the merge; `merge` re-verifies if `main` moved, merges, waits for Coolify and runs
   `live post-merge`.
 - **Flows.** `verify`, `pr`, `merge` and `live` read the clone's current branch and run its flow

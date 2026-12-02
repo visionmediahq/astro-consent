@@ -77,6 +77,19 @@ describe('renderBody', () => {
     expect(body).not.toContain('{{#maps}}')
   })
 
+  test('#143: "Visa alltid" is ticked before "Visa" is clicked (the checkbox goes with the placeholder); the one-off Visa comes first', () => {
+    const body = render({ services: ['google-maps', 'elfsight'] })
+    for (const name of ['Google Maps', 'Elfsight']) {
+      const step = body.split('\n').find((l) => l.includes(`Visa ${name}"`))!
+      expect(step).toContain(`Kryssa "Visa alltid innehåll från ${name}" och klicka "Visa ${name}"`)
+      // The one-off Visa, then a reload (it stores nothing), then the checkbox on a fresh placeholder.
+      expect(step.indexOf(`Klicka "Visa ${name}"`)).toBeLessThan(step.indexOf('Ladda om sidan'))
+      expect(step.indexOf('Ladda om sidan')).toBeLessThan(step.indexOf('Kryssa'))
+    }
+    // Nothing tells the tester to tick the checkbox once the content has replaced it.
+    expect(body).not.toMatch(/innehållet laddas\. Kryssa/)
+  })
+
   test('issues are listed as links, none gives "Inga"', () => {
     const body = render({}, ['https://github.com/visionmediahq/kund/issues/3', 'https://github.com/visionmediahq/kund/issues/4'])
     expect(body).toContain('- https://github.com/visionmediahq/kund/issues/3\n- https://github.com/visionmediahq/kund/issues/4')
@@ -196,11 +209,29 @@ describe('openPr', () => {
     expect(r.files.every((x) => x.from.startsWith(join(dir, '.rollout/shots')))).toBe(true)
   })
 
-  test('an open PR from consent-banner is returned instead of a new one', async () => {
+  test('an open PR from consent-banner is returned instead of a new one, its body replaced with the new one (#143)', async () => {
+    const dir = siteDir()
     const f = fake({ 'gh pr list -R visionmediahq/kund --head consent-banner': { code: 0, out: JSON.stringify([{ url: 'https://github.com/visionmediahq/kund/pull/5', title: TITLE }]) } })
-    const r = await openPr(siteDir(), opts(f))
+    const r = await openPr(dir, opts(f))
     expect(r.url).toBe('https://github.com/visionmediahq/kund/pull/5')
+    expect(r.updated).toBe(true)
     expect(f.calls.some((c) => c.startsWith('gh pr create'))).toBe(false)
+    const bodyFile = join(dir, '.rollout/pr-body.md')
+    expect(f.calls).toContain(`gh pr edit https://github.com/visionmediahq/kund/pull/5 -R visionmediahq/kund --body-file ${bodyFile}`)
+    // The same body a new PR would get: this run's screenshots, files and step results.
+    expect(readFileSync(bodyFile, 'utf8')).toBe(readFileSync(BANNER_GOLDEN, 'utf8'))
+  })
+
+  test('a new PR is not reported as updated (#143)', async () => {
+    expect((await openPr(siteDir(), opts(fake()))).updated).toBe(false)
+  })
+
+  test('a failed gh pr edit fails the run (#143)', async () => {
+    const f = fake({
+      'gh pr list -R visionmediahq/kund --head consent-banner': { code: 0, out: JSON.stringify([{ url: 'https://github.com/visionmediahq/kund/pull/5', title: TITLE }]) },
+      'gh pr edit': { code: 1, out: 'HTTP 403' },
+    })
+    await expect(openPr(siteDir(), opts(f))).rejects.toThrow(/gh pr edit failed, the body of https:\/\/github\.com\/visionmediahq\/kund\/pull\/5 is unchanged:\nHTTP 403/)
   })
 
   test('an open PR with the title the tool used before #51 is still ours: returned, nothing created', async () => {
@@ -209,7 +240,9 @@ describe('openPr', () => {
     })
     const r = await openPr(siteDir(), opts(f))
     expect(r.url).toBe('https://github.com/visionmediahq/kund/pull/5')
+    expect(r.updated).toBe(true)
     expect(f.calls.some((c) => c.startsWith('gh pr create'))).toBe(false)
+    expect(f.calls.some((c) => c.startsWith('gh pr edit https://github.com/visionmediahq/kund/pull/5 '))).toBe(true)
   })
 
   test('up to date but verify.json is for another commit: verify runs again', async () => {
@@ -452,8 +485,10 @@ describe('openPr on fonts-selfhost', () => {
   test("an open fonts-selfhost PR with the flow's title is returned; another title is refused", async () => {
     const own = fontsFake({ 'gh pr list -R visionmediahq/kund --head fonts-selfhost': { code: 0, out: JSON.stringify([{ url: 'https://github.com/visionmediahq/kund/pull/11', title: 'Google Fonts från sajten själv' }]) } })
     expect((await openPr(fontsDir(), opts(own))).url).toBe('https://github.com/visionmediahq/kund/pull/11')
+    expect(own.calls.find((c) => c.startsWith('gh pr edit'))).toMatch(/^gh pr edit https:\/\/github\.com\/visionmediahq\/kund\/pull\/11 -R visionmediahq\/kund --body-file .*\/\.rollout\/pr-body-fonts-selfhost\.md$/)
     const other = fontsFake({ 'gh pr list -R visionmediahq/kund --head fonts-selfhost': { code: 0, out: JSON.stringify([{ url: 'https://github.com/visionmediahq/kund/pull/12', title: 'fonts' }]) } })
     await expect(openPr(fontsDir(), opts(other))).rejects.toThrow(/pull\/12 "fonts" \(expected "Google Fonts från sajten själv"\)/)
+    expect(other.calls.some((c) => c.startsWith('gh pr edit'))).toBe(false)
   })
 
   test("the banner's verify.json is never read for fonts-selfhost: without its own, verify runs", async () => {

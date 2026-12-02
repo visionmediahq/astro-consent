@@ -659,6 +659,8 @@ async function mainPr(rest: string[]): Promise<number> {
       ...(args.domain ? { domain: args.domain } : {}),
     })
     console.log(r.url)
+    // #143: a rerun on the tool's own open PR replaces its body.
+    if (r.updated) console.log("already open: replaced the PR's body with this run's (screenshots, files, step results)")
     for (const f of r.files) console.log(`copy ${f.from} -> ${f.to}`)
     return 0
   } catch (e) {
