@@ -15,8 +15,10 @@
   md:justify-end"`); the component then sets none itself, so `justify-start!` is no longer needed.
   Without one they stay centred (#18).
 - `ConsentEmbed` takes `class`, merged onto the box: `class="h-80 md:h-[420px]"` sizes it per
-  breakpoint without a wrapper. A height class without `aspect` drops the default `16 / 9`, which
-  would set the width from the height; an `aspect` the site passes is kept (#16).
+  breakpoint without a wrapper. A class that gives the box a definite height at every width
+  (`h-80`, `min-h-64`, `h-[22rem]`) drops the default `16 / 9`, which would set the width from the
+  height; `max-h-*`, `h-auto`, `h-full` or a breakpoint-only height keep it, so the box never loses
+  its height once the placeholder is gone. An `aspect` the site passes is kept (#16).
 - `lang` attributes: Swedish fallback text on a page in an unsupported language carries
   `lang="sv"` (banner, privacy links, placeholders), and English placeholders carry `lang="en"`, so
   screen readers use the right voice. An embed's own box gets none (#156, component part).

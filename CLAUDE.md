@@ -38,13 +38,14 @@ by Vision Media's Astro sites. Sites install it straight from this GitHub repo. 
 ## DOM contract (components render it, `client.ts` queries it)
 
 ```
-[data-consent-banner][lang=en]?[data-mode=notice|consent][data-view=main|settings][hidden]
+[data-consent-banner][lang=sv|en|de]?[data-mode=notice|consent][data-view=main|settings][hidden]
+  [data-consent-title]  (the main and settings titles; a <p>, not a heading)
   [data-consent-main]   form[data-consent-settings]        (consent mode only)
   [data-consent-action=notice_ok|all|none|settings|back|custom]
   [data-consent-category=<category>] input[name=<category>]
   [data-consent-service=<slug>][hidden] input[name="service:<slug>"]
-[data-privacy-links][lang=en]? [data-consent-open]
-[data-consent-embed=<slug>][data-script=<url>]?[data-autoplay=<params>]? template[data-payload] [data-placeholder] [data-load] [data-remember] a[data-open]?
+[data-privacy-links][lang=sv|en|de]? [data-consent-open]
+[data-consent-embed=<slug>][data-script=<url>]?[data-autoplay=<params>]? template[data-payload] [data-placeholder][lang=sv|en|de]? [data-load] [data-remember] a[data-open]?
   + [data-active] once the payload is in; a widget (data-script, no a[data-open]) also gets its script, once per URL
   data-autoplay (e.g. autoplay=1) is added to the iframe URL, and the iframe focused, only for the embed whose [data-load] was clicked
 ```
@@ -63,7 +64,7 @@ by Vision Media's Astro sites. Sites install it straight from this GitHub repo. 
 | `src/client.ts` | Browser runtime |
 | `src/widget.ts` | `<ConsentWidget>` render-time checks (script host, empty slot, no `<script>`), unit-tested |
 | `src/poster.ts` | `<ConsentEmbed poster>` render-time check (no registry host), unit-tested |
-| `src/components/`, `src/text/` (`sv.json`, `en.json`, `index.ts`) | Markup and strings: `ConsentBanner`, `ConsentEmbed` (iframes), `ConsentWidget` (script widgets), `EmbedPlaceholder` (shared by both), `PrivacyLinks` |
+| `src/components/`, `src/text/` (`sv.json`, `en.json`, `de.json`, `index.ts`) | Markup and strings: `ConsentBanner`, `ConsentEmbed` (iframes), `ConsentWidget` (script widgets), `EmbedPlaceholder` (shared by both), `PrivacyLinks` |
 | `demo/` | Demo site the tests build in two modes (`privacy.consent.json`, `privacy.notice.json`) |
 | `scripts/` | `demo-copy`, `build-demo`, `pack-install`, `gen-services` |
 | `ci/wire-starter.ts` | Applies the site wiring to an astro-starter checkout (CI and rollout tool) |

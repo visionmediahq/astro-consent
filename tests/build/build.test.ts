@@ -424,7 +424,9 @@ test("PrivacyLinks: centred by default, the host's justify-* class aligns them, 
 })
 
 // #16: the host sizes the box per breakpoint with `class`. A height class drops the default aspect,
-// which would otherwise set the width from the height; an explicit `aspect` is kept as asked.
+// which would otherwise set the width from the height; an explicit `aspect` is kept as asked. Only a
+// height that holds at every width counts: after consent the placeholder is gone, and a box with no
+// aspect and no definite height (max-h, h-auto, h-full in an auto parent, md:h-… on a phone) is 0px tall.
 test('ConsentEmbed class: merged onto the root; a height class without aspect drops the default 16 / 9', TIMEOUT, () => {
   const MAP = 'https://www.google.com/maps/embed?pb=1'
   const build = buildDemo('consent', (dir) =>
@@ -437,6 +439,11 @@ test('ConsentEmbed class: merged onto the root; a height class without aspect dr
           `<ConsentEmbed id="height" service="google-maps" src="${MAP}" title="b" class="min-h-64 lg:h-96" />`,
           `<ConsentEmbed id="other" service="google-maps" src="${MAP}" title="c" class="shadow-lg" />`,
           `<ConsentEmbed id="asked" service="google-maps" src="${MAP}" title="d" aspect="4 / 3" class="h-80" />`,
+          `<ConsentEmbed id="bp" service="google-maps" src="${MAP}" title="e" class="md:h-[420px]" />`,
+          `<ConsentEmbed id="maxh" service="google-maps" src="${MAP}" title="f" class="max-h-96" />`,
+          `<ConsentEmbed id="hauto" service="google-maps" src="${MAP}" title="g" class="h-auto" />`,
+          `<ConsentEmbed id="hfull" service="google-maps" src="${MAP}" title="h" class="h-full" />`,
+          `<ConsentEmbed id="arb" service="google-maps" src="${MAP}" title="i" class="h-[22rem]" />`,
         ].join('\n'),
       ),
     ),
@@ -456,6 +463,8 @@ test('ConsentEmbed class: merged onto the root; a height class without aspect dr
   expect(root('height').hasAttribute('style')).toBe(false)
   expect(root('other').getAttribute('style')).toBe('aspect-ratio: 16 / 9')
   expect(root('asked').getAttribute('style')).toBe('aspect-ratio: 4 / 3')
+  for (const id of ['bp', 'maxh', 'hauto', 'hfull']) expect(root(id).getAttribute('style'), id).toBe('aspect-ratio: 16 / 9')
+  expect(root('arb').hasAttribute('style')).toBe(false)
 })
 
 describe('ConsentWidget', () => {
