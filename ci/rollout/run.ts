@@ -29,7 +29,8 @@ import { PortsBusy } from './lib/ports'
 import { toolLine, type ToolVersion, toolVersion } from './lib/tool-version'
 import { FLOWS, type FlowBranch, isFlowBranch, openPrsFrom, statePath } from './flows'
 import { diffLock, diffPackageJson } from './lib/lockfile'
-import { classificationLine, normaliseReport } from './lib/report'
+import { classificationLine, languagesOfReport, normaliseReport } from './lib/report'
+import { isSiteLang } from './detect/structure'
 import type { Edit, Report } from './types'
 import { formatLive, live } from './live'
 import { merge } from './merge'
@@ -140,6 +141,11 @@ export function summary(report: Report): string {
     `  astro ${report.astro.major} ${report.astro.output}, config ${report.config.path}`,
     `  iframes ${report.iframes.length}, footers ${report.footers.length}, policy page ${report.policyPage ?? 'none'}`,
   ]
+  const langs = languagesOfReport(report)
+  if (langs.codes.length) {
+    const own = langs.codes.filter(isSiteLang).map((l) => `${l} ${langs.policyPages[l] ?? 'none'}`)
+    lines.push(`  languages: ${langs.codes.join(', ')}${langs.astroI18n ? ' (Astro i18n)' : ''}${own.length ? `; policy page ${own.join(', ')}` : ''}`)
+  }
   if (report.trackers.length) lines.push(`  trackers: ${report.trackers.join(', ')}`)
   if (report.banners.length) lines.push(`  banners: ${report.banners.join(', ')}`)
   for (const reason of report.reasons) lines.push(`  - ${reason}`)

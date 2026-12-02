@@ -778,6 +778,33 @@ describe('detect', () => {
   })
 })
 
+// #156: the languages a site publishes, Astro's i18n and the policy page of each language.
+describe('detect: languages (#156)', () => {
+  test('a site with en/ and de pages and an i18n config carries all three fields', () => {
+    const r = detect(
+      withFiles(pilot('site-1245311266'), {
+        'src/pages/en/index.astro': '<main />\n',
+        'src/pages/en/privacy-policy.astro': '<main />\n',
+        'src/pages/de/kontakt.astro': '<main />\n',
+        'astro.config.mjs': "import { defineConfig } from 'astro/config'\nexport default defineConfig({ i18n: { defaultLocale: 'sv', locales: ['sv', 'en', 'de'] } })\n",
+      }),
+      'x',
+      ['x.se'],
+    )
+    expect(r.languages).toEqual({ codes: ['de', 'en'], astroI18n: true, policyPages: { en: '/en/privacy-policy' } })
+    expect(r.policyPage).toBe('/gdpr')
+  })
+
+  test('a Swedish-only site: no codes', () => {
+    expect(detect(pilot('site-1245311266'), 'x', ['x.se']).languages).toEqual({ codes: [], astroI18n: false, policyPages: {} })
+  })
+
+  test('a report stored before languages loads with none', () => {
+    const { languages: _l, ...old } = detect(inline({}), 'x', ['x.se'])
+    expect(normaliseReport(old).languages).toEqual({ codes: [], astroI18n: false, policyPages: {} })
+  })
+})
+
 describe('servicesOf and normaliseReport', () => {
   const widget: WidgetInfo = {
     file: 'src/pages/index.astro',

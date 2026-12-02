@@ -1,6 +1,7 @@
 // Shared shapes for the rollout tool: detect produces a Report, wire turns it into a WirePlan,
 // verify returns a VerifyResult, and the pool scan and selection work on PoolRow and Selection.
 import type { ServiceSlug } from '../../src/services'
+import type { Lang } from '../../src/text/lang'
 import type { DaisyuiPlugin } from './lib/daisyui'
 import type { SentryCdn } from './lib/sentry'
 import type { ToolVersion } from './lib/tool-version'
@@ -171,6 +172,22 @@ export type SentryPlan =
   | { ok: true; edits: Edit[]; file: { path: string; bytes: Uint8Array }; notes: string[] }
   | { ok: false; refusals: Refusal[] }
 
+/** A language the package has text for besides Swedish (`en`, `de`): wire can give it its own banner text. */
+export type SiteLang = Exclude<Lang, 'sv'>
+
+/**
+ * The languages a site publishes besides Swedish (#156), by route: a page at `/<code>` or
+ * `/<code>/…`. Not read from Astro's i18n config, which may import its locale list.
+ */
+export interface LanguagesInfo {
+  /** The non-Swedish language codes with a route, lowercased and sorted (`de`, `en`, `de-at`…). */
+  codes: string[]
+  /** The Astro config has an `i18n` key: the components read `Astro.currentLocale`, so wire passes no `lang`. */
+  astroI18n: boolean
+  /** Per supported language among `codes`, its privacy policy route, when it has one (`{ en: '/en/gdpr' }`). */
+  policyPages: Partial<Record<SiteLang, string>>
+}
+
 export interface Report {
   site: string
   domains: string[]
@@ -188,6 +205,8 @@ export interface Report {
   footers: FooterInfo[]
   footerless: string[]
   policyPage: string | null
+  /** The site's other languages (#156). Missing in reports stored before it: read through `languagesOfReport`. */
+  languages?: LanguagesInfo
   iframes: IframeInfo[]
   trackers: string[]
   banners: string[]

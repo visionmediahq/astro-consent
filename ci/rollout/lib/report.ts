@@ -1,7 +1,7 @@
 // Helpers over the Report shape: which services a site embeds, and loading reports stored by an
 // older version of the tool.
 import type { ServiceSlug } from '../../../src/services'
-import type { Report } from '../types'
+import type { LanguagesInfo, Report } from '../types'
 
 /**
  * The services a site embeds, sorted and unique: resolved iframes with a registered service, the
@@ -15,7 +15,10 @@ export function servicesOf(r: Pick<Report, 'iframes' | 'widgets'>, wired: Servic
   return [...found].sort()
 }
 
-/** A stored report, current shape: `maps` is now `consent`, `widgets` and `services` may be missing. */
+/** The site's other languages (#156); a report stored before they were detected has none. */
+export const languagesOfReport = (r: Pick<Report, 'languages'>): LanguagesInfo => r.languages ?? { codes: [], astroI18n: false, policyPages: {} }
+
+/** A stored report, current shape: `maps` is now `consent`, `widgets`, `services` and `languages` may be missing. */
 export function normaliseReport(raw: unknown): Report {
   const r = raw as Omit<Report, 'classification' | 'widgets' | 'services'> & {
     classification: Report['classification'] | 'maps'
@@ -28,6 +31,7 @@ export function normaliseReport(raw: unknown): Report {
     classification: r.classification === 'maps' ? 'consent' : r.classification,
     widgets,
     services: r.services ?? servicesOf({ iframes: r.iframes, widgets }),
+    languages: languagesOfReport(r),
   }
 }
 

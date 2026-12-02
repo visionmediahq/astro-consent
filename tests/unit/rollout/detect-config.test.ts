@@ -38,6 +38,7 @@ describe('detectConfig', () => {
       hasTailwindVite: true,
       isDefineConfigObject: true,
       output: 'server',
+      i18n: false,
     })
     expect(detectAstroMajor(site)).toBe(7)
   })
@@ -81,6 +82,22 @@ describe('detectConfig', () => {
         "import { defineConfig } from 'astro/config'\nconst config = {}\nexport default defineConfig(config)\n",
     })
     expect(detectConfig(ident).isDefineConfigObject).toBe(false)
+  })
+
+  // #156: a site with Astro's i18n gets its language from Astro.currentLocale, so wire passes no lang.
+  test('i18n: the config object has an i18n key', () => {
+    const withI18n = inline({
+      'astro.config.mjs':
+        "import { defineConfig } from 'astro/config'\nexport default defineConfig({ i18n: { defaultLocale: 'sv', locales: ['sv', 'en'], routing: { prefixDefaultLocale: false } } })\n",
+    })
+    expect(detectConfig(withI18n).i18n).toBe(true)
+    const imported = inline({ 'astro.config.ts': "import { defineConfig } from 'astro/config'\nimport { i18n } from './src/i18n'\nexport default defineConfig({ i18n })\n" })
+    expect(detectConfig(imported).i18n).toBe(true)
+    const plain = inline({ 'astro.config.mjs': "export default { output: 'server', i18n: { defaultLocale: 'sv', locales: ['sv', 'en'] } }\n" })
+    expect(detectConfig(plain).i18n).toBe(true)
+    // A comment or a string naming it is not the key.
+    const none = inline({ 'astro.config.mjs': "import { defineConfig } from 'astro/config'\n// i18n: later\nexport default defineConfig({ site: 'https://x.se/i18n' })\n" })
+    expect(detectConfig(none).i18n).toBe(false)
   })
 
   test('no config file at all does not throw', () => {

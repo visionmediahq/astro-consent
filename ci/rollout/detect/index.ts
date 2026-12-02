@@ -15,7 +15,7 @@ import { detectWidgets } from './widgets'
 
 /** `domains` are the site's own domains: stored in the report and used to tell own iframes apart. */
 export function detect(files: SiteFiles, site: string, domains: string[]): Report {
-  const { output, ...config } = detectConfig(files)
+  const { output, i18n, ...config } = detectConfig(files)
   const structure = detectStructure(files)
   const frames = detectIframes(files, domains)
   const scripts = detectScripts(files)
@@ -31,6 +31,7 @@ export function detect(files: SiteFiles, site: string, domains: string[]): Repor
     footers: structure.footers,
     footerless: structure.footerless,
     policyPage: structure.policyPage,
+    languages: { codes: structure.languages.codes, astroI18n: i18n, policyPages: structure.languages.policyPages },
     iframes: frames.iframes,
     trackers: scripts.trackers,
     banners: scripts.banners,
