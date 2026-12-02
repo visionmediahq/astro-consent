@@ -1,3 +1,4 @@
+import de from './de.json'
 import en from './en.json'
 import sv from './sv.json'
 
@@ -6,7 +7,7 @@ import { LANGS, type Lang } from './lang'
 export { LANGS, type Lang }
 export type Text = typeof sv
 
-export const TEXTS: Record<Lang, Text> = { sv, en }
+export const TEXTS: Record<Lang, Text> = { sv, en, de }
 
 /**
  * The language of the banner, placeholders and links: the `lang` prop when it

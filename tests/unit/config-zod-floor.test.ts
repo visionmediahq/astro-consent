@@ -50,5 +50,5 @@ test('the schema accepts a full config and rejects bad values on the floor zod',
   expect(parsePrivacyConfig({ services: [], policy_urls: {} })).toEqual({ services: [], policy_urls: {} })
   expect(field({ services: [], policy_urls: { en: null } })).toBe('policy_urls')
   expect(field({ services: [], policy_urls: { en: 'https:/x' } })).toBe('policy_urls')
-  expect(field({ services: [], policy_urls: { de: en } })).toBe('policy_urls')
+  expect(field({ services: [], policy_urls: { fr: en } })).toBe('policy_urls')
 })

@@ -660,6 +660,47 @@ describe('banner and footer markup', () => {
       expect(consentBuild.html('en/map/index.html').querySelector('#en-map [data-placeholder]')!.getAttribute('lang')).toBe('en')
     })
 
+    // #163: a German page gets German everywhere, and its own policy URL.
+    test('a German page: German banner, links and placeholder, lang="de", policy_urls.de, no Swedish text', TIMEOUT, () => {
+      const DE_POLICY = 'https://demo.test/de/datenschutz'
+      const build = buildDemo('consent', (dir) => {
+        const privacy = JSON.parse(readFileSync(join(dir, 'src/data/privacy.json'), 'utf8')) as { policy_urls?: Record<string, string> }
+        writePrivacy(dir, { ...privacy, policy_urls: { ...privacy.policy_urls, de: DE_POLICY } })
+        writeFileSync(
+          join(dir, 'src/pages/de.astro'),
+          [
+            '---',
+            EMBED_IMPORT,
+            "import Base from '../layouts/Base.astro'",
+            'export const prerender = true',
+            '---',
+            '<Base title="de" lang="de">',
+            '<ConsentEmbed id="de-map" lang="de" service="google-maps" src="https://www.google.com/maps/embed?pb=de" title="Anfahrt" />',
+            '</Base>',
+          ].join('\n'),
+        )
+      })
+      expect(build.code).toBe(0)
+      const page = build.html('de/index.html')
+      const banner = page.querySelector('[data-consent-banner]')!
+      expect(banner.getAttribute('lang')).toBe('de')
+      expect(banner.querySelector('[data-consent-action="all"]')!.text.trim()).toBe(TEXTS.de.consent.acceptAll)
+      expect(banner.querySelector('[data-consent-action="none"]')!.text.trim()).toBe(TEXTS.de.consent.decline)
+      expect(banner.querySelector(`a[href="${DE_POLICY}"]`)!.text.trim()).toBe(TEXTS.de.consent.more)
+      expect(banner.querySelector('[data-consent-service="google-calendar"]')!.text).toContain('Google Kalender')
+      const links = page.querySelector('[data-privacy-links]')!
+      expect(links.getAttribute('lang')).toBe('de')
+      expect(links.querySelector(`a[href="${DE_POLICY}"]`)!.text.trim()).toBe(TEXTS.de.links.policy)
+      const placeholder = page.querySelector('#de-map [data-placeholder]')!
+      expect(placeholder.getAttribute('lang')).toBe('de')
+      expect(placeholder.querySelector('[data-load]')!.text.trim()).toBe('Google Maps anzeigen')
+      expect(placeholder.text).toContain('Anfahrt wird von Google Maps geladen')
+      const germanFragments = values(TEXTS.de).flatMap(fragments)
+      const swedishNotGerman = values(TEXTS.sv).flatMap(fragments).filter((f) => !germanFragments.some((de) => de.includes(f)))
+      const html = markup(page)
+      for (const fragment of swedishNotGerman) expect(html, fragment).not.toContain(fragment)
+    })
+
     test('/ keeps Swedish text and no lang attribute on the banner or the links', () => {
       for (const build of [consentBuild, noticeBuild]) {
         const page = build.html('index.html')

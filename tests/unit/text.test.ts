@@ -90,7 +90,11 @@ test('resolveLang: the prop wins, normalised; unsupported is Swedish', () => {
   expect(resolveLang('en')).toBe('en')
   expect(resolveLang('en-GB')).toBe('en')
   expect(resolveLang('EN')).toBe('en')
-  expect(resolveLang('de', 'en')).toBe('sv')
+  expect(resolveLang('fr', 'en')).toBe('sv')
+  // #163: German is supported, from the prop or the page's locale.
+  expect(resolveLang('de')).toBe('de')
+  expect(resolveLang('de-AT')).toBe('de')
+  expect(resolveLang(undefined, 'de')).toBe('de')
   expect(resolveLang('', 'en')).toBe('en')
   expect(resolveLang(undefined, 'en')).toBe('en')
   expect(resolveLang(undefined, 'sv')).toBe('sv')
@@ -135,4 +139,5 @@ test('langAttribute: the text language unless it is Swedish on a Swedish or unkn
   expect(langAttribute('fr', undefined)).toBe('sv')
   expect(langAttribute(undefined, 'fr-CA')).toBe('sv')
   expect(langAttribute('sv', 'fr')).toBeUndefined()
+  expect(langAttribute(undefined, 'de')).toBe('de')
 })

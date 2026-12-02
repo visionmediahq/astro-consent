@@ -160,3 +160,14 @@ test('serviceText in Swedish returns name and description_sv', () => {
     expect(serviceText(slug, 'en').description).toBe(SERVICES[slug].description_en)
   }
 })
+
+// #163: every service has German text; the name is the German one where it differs.
+test('serviceText in German: description_de, and name_de, else name_en, else name', () => {
+  for (const slug of SERVICE_SLUGS) {
+    expect(SERVICES[slug].description_de.trim(), slug).not.toBe('')
+    expect(serviceText(slug, 'de').description).toBe(SERVICES[slug].description_de)
+  }
+  expect(serviceText('google-calendar', 'de').name).toBe('Google Kalender')
+  expect(serviceText('meta-pixel', 'de').name).toBe('Meta-Pixel')
+  expect(serviceText('google-maps', 'de').name).toBe('Google Maps')
+})

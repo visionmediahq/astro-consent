@@ -19,18 +19,21 @@
         "places.googleapis.com"
       ],
       "description_sv": "Kartor från Google.",
-      "description_en": "Maps from Google."
+      "description_en": "Maps from Google.",
+      "description_de": "Karten von Google."
     },
     "google-calendar": {
       "name": "Google Kalender",
       "name_en": "Google Calendar",
+      "name_de": "Google Kalender",
       "vendor": "Google Ireland Ltd",
       "category": "external",
       "match": [
         "calendar.google.com"
       ],
       "description_sv": "Kalendrar från Google.",
-      "description_en": "Calendars from Google."
+      "description_en": "Calendars from Google.",
+      "description_de": "Kalender von Google."
     },
     "google-analytics": {
       "name": "Google Analytics",
@@ -42,7 +45,8 @@
         "analytics.google.com"
       ],
       "description_sv": "Besöksstatistik från Google.",
-      "description_en": "Visitor statistics from Google."
+      "description_en": "Visitor statistics from Google.",
+      "description_de": "Besucherstatistiken von Google."
     },
     "google-ads": {
       "name": "Google Ads",
@@ -54,11 +58,13 @@
         "googlesyndication.com"
       ],
       "description_sv": "Annonsmätning från Google.",
-      "description_en": "Ad measurement from Google."
+      "description_en": "Ad measurement from Google.",
+      "description_de": "Werbeerfolgsmessung von Google."
     },
     "meta-pixel": {
       "name": "Meta-pixel",
       "name_en": "Meta Pixel",
+      "name_de": "Meta-Pixel",
       "vendor": "Meta Platforms Ireland Ltd",
       "category": "marketing",
       "match": [
@@ -66,7 +72,8 @@
         "facebook.com/tr"
       ],
       "description_sv": "Annonsmätning från Meta (Facebook, Instagram).",
-      "description_en": "Ad measurement from Meta (Facebook, Instagram)."
+      "description_en": "Ad measurement from Meta (Facebook, Instagram).",
+      "description_de": "Werbeerfolgsmessung von Meta (Facebook, Instagram)."
     },
     "elfsight": {
       "name": "Elfsight",
@@ -77,7 +84,8 @@
         "elfsight.com"
       ],
       "description_sv": "Flöden från sociala medier, till exempel Instagram, via Elfsight.",
-      "description_en": "Social media feeds, for example Instagram, via Elfsight."
+      "description_en": "Social media feeds, for example Instagram, via Elfsight.",
+      "description_de": "Social-Media-Feeds, zum Beispiel von Instagram, über Elfsight."
     },
     "youtube": {
       "name": "YouTube",
@@ -91,7 +99,8 @@
         "googlevideo.com"
       ],
       "description_sv": "Videor från YouTube.",
-      "description_en": "Videos from YouTube."
+      "description_en": "Videos from YouTube.",
+      "description_de": "Videos von YouTube."
     }
   }
 }

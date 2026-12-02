@@ -73,7 +73,7 @@ repo tool and is not part of the installed package.)
 |---|---|---|
 | `services` | yes | Registry slugs the site uses: `google-maps`, `google-calendar`, `youtube` (ConsentEmbed), `elfsight` (ConsentWidget), `google-analytics`, `google-ads`, `meta-pixel`. An empty list gives notice mode. |
 | `policy_url` | no | Absolute http(s) URL of the site's privacy policy. Without it there is no "Läs mer" / "Integritetspolicy" link, except on English pages where `policy_urls.en` still gives one. |
-| `policy_urls` | no | `{ "en": "https://kund.se/en/privacy" }`: the privacy policy page the English banner's "Read more" links to. Without it the English banner links to `policy_url`. Only `en` is accepted. |
+| `policy_urls` | no | `{ "en": "https://kund.se/en/privacy", "de": "https://kund.se/de/datenschutz" }`: the privacy policy page the English or German banner's "Read more" links to. Without it they link to `policy_url`. Only `en` and `de` are accepted. |
 | `log_endpoint` | no | Absolute https URL. When set, every choice is sent there with `navigator.sendBeacon`. Requires Astro's `site` to be set to the real domain. |
 
 Unknown keys, unknown slugs and invalid URLs fail the build with a message naming the field.
@@ -81,11 +81,12 @@ Unknown keys, unknown slugs and invalid URLs fail the build with a message namin
 ## Languages
 
 The banner, the embed and widget placeholders and the privacy links are Swedish by default and
-also come in English. The four public components take `lang`: `<ConsentBanner lang="en" />`,
+also come in English and German. The four public components take `lang`: `<ConsentBanner lang="en" />`,
 `<ConsentEmbed lang="en" … />`, `<ConsentWidget lang="en" … />`, `<PrivacyLinks lang="en" />`.
 `EmbedPlaceholder` is internal and gets its language from `ConsentEmbed` and `ConsentWidget`.
 
-`lang` resolves in this order: the prop when given (`en` and `en-GB` both give English); else
+`lang` resolves in this order: the prop when given (`en` and `en-GB` both give English, `de` and
+`de-AT` German); else
 `Astro.currentLocale` when it is a supported language, so a site with Astro's i18n needs no
 wiring; else Swedish. An unsupported value such as `fr` gives Swedish and never breaks a page.
 The banner container, the `PrivacyLinks` root and each embed or widget placeholder carry the
@@ -94,8 +95,8 @@ text, and `lang="sv"` on the Swedish fallback for an unsupported language, so a 
 not read Swedish with a French voice. Swedish text on a Swedish page, or with no language given,
 carries none. An embed's own box gets no `lang`: after consent it holds the provider's content.
 
-The English "Read more" and privacy link go to `policy_urls.en` in `privacy.json`, else to
-`policy_url`. A stored choice does not depend on language: a choice made on an English page holds
+The English "Read more" and privacy link go to `policy_urls.en` in `privacy.json`, the German ones
+to `policy_urls.de`, else to `policy_url`. A stored choice does not depend on language: a choice made on an English page holds
 on a Swedish one, and `CONSENT_VERSION` is the same for both.
 
 Sites with English pages pass `lang` themselves for now (layout to `ConsentBanner` and
@@ -132,7 +133,7 @@ import ConsentEmbed from '@visionmediahq/astro-consent/components/ConsentEmbed.a
 | `title` | Used for the iframe title and the "Visa …" button. |
 | `aspect` | CSS aspect-ratio; defaults to the service's own, else `16 / 9`. Not applied by default when `class` sets a height (`h-*`, `min-h-*`, `max-h-*`, `size-*`): the class sizes the box. |
 | `class` | Optional classes on the box, merged with its own. To size it per breakpoint: `class="h-80 md:h-[420px]"`, no wrapper needed. The placeholder and, after consent, the iframe fill the box. |
-| `lang` | Optional language of the placeholder (`sv` or `en`); see Languages. |
+| `lang` | Optional language of the placeholder (`sv`, `en` or `de`); see Languages. |
 | `poster` | Optional image of the site's own behind the placeholder, instead of a grey box: an imported image (optimised through `astro:assets`) or a path to a file the site serves. See below. |
 | `id` | Optional element id. |
 
@@ -238,7 +239,7 @@ import ConsentWidget from '@visionmediahq/astro-consent/components/ConsentWidget
 - Do not put a `<script>` in the slot (the build fails); pass its URL as `script`.
 - `id` is an optional element id.
 - `minHeight` (default `12rem`) sizes the placeholder only.
-- `lang` is the optional language of the placeholder (`sv` or `en`); see Languages.
+- `lang` is the optional language of the placeholder (`sv`, `en` or `de`); see Languages.
 - The checks fail the build on prerendered pages. On SSR pages they cannot, so the request fails with a 500.
 - Google Calendar is a `<ConsentEmbed>` (service `google-calendar`); its button reads "Visa Google Kalender".
 

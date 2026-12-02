@@ -117,11 +117,20 @@ describe('policy_urls', () => {
 
   test('policy_urls rejects a malformed URL and an unknown language, naming policy_urls', () => {
     expect(fieldOf({ services: [], policy_urls: { en: 'https:/x' } })).toBe('policy_urls')
-    expect(fieldOf({ services: [], policy_urls: { de: en } })).toBe('policy_urls')
+    expect(fieldOf({ services: [], policy_urls: { fr: en } })).toBe('policy_urls')
   })
 
   test('policyUrls is {} when policy_urls is absent', () => {
     expect(toConsentConfig(parsePrivacyConfig({ services: [] }), undefined).policyUrls).toEqual({})
+  })
+
+  // #163: German pages have their own policy URL, like English ones.
+  test('policy_urls.de parses; policyUrlFor picks it for German and falls back to policy_url', () => {
+    const de = 'https://kund.example/de/datenschutz'
+    expect(parsePrivacyConfig({ services: [], policy_urls: { en, de } }).policy_urls).toEqual({ en, de })
+    expect(policyUrlFor({ policyUrl: null, policyUrls: { en, de } }, 'de')).toBe(de)
+    expect(policyUrlFor({ policyUrl: 'https://kund.se/p', policyUrls: { en } }, 'de')).toBe('https://kund.se/p')
+    expect(fieldOf({ services: [], policy_urls: { de: 'https:/x' } })).toBe('policy_urls')
   })
 
   test('policyUrlFor picks the English URL, falls back to policy_url, and is null for sv without one', () => {

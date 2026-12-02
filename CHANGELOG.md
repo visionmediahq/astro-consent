@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New: German. The banner, the settings, the embed and widget placeholders and the privacy links
+  speak German on pages with `lang="de"` or `Astro.currentLocale` `de` (`src/text/de.json`), with
+  German names and descriptions for the services. `privacy.json` accepts `policy_urls.de`. The
+  wording is pinned in `tests/unit/consent-terms.de.json`. `CONSENT_VERSION` is unchanged: no
+  visitor is asked again. The German text was written without a native speaker's review (#163).
 - The banner's titles ("Så mäter vi besök", "Vi använder cookies…", "Inställningar") are a bold
   16px paragraph, not an `h2`: the banner adds no heading to the page's outline, and a site whose
   theme gives headings a display font no longer draws the banner's title in it (#161). Markup only:
