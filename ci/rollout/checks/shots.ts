@@ -6,6 +6,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Browser, Page } from '@playwright/test'
+import { SETTLED } from './contrast'
 import { freshPage, gotoPage } from './requests'
 
 const slug = (p: string): string => p.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'home'
@@ -25,7 +26,11 @@ export async function shots(
   for (const path of paths) {
     for (const width of widths) {
       const { context, page } = await freshPage(browser, opts.stub ?? true, { width, height: 800 })
+      // #21: the fixed waits give a scroll-triggered entrance animation (the starter's
+      // [data-animate]) time to start; SETTLED then waits, bounded, until the finite ones have ended,
+      // so a shot never shows an element mid-fade.
       const shot = async (name: string) => {
+        await page.evaluate(SETTLED)
         const file = join(outDir, `${slug(path)}-${width}-${name}.png`)
         await page.screenshot({ path: file })
         files.push(file)

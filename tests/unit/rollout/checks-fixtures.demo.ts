@@ -15,6 +15,7 @@ import { checkEmbedBoxes, compareEmbedHeights } from '../../../ci/rollout/checks
 import { checkRequests } from '../../../ci/rollout/checks/requests'
 import { shots } from '../../../ci/rollout/checks/shots'
 import { wcagContrast } from '../../../ci/rollout/lib/colour'
+import sharp from 'sharp'
 
 const MAPS = 'https://www.google.com/maps/embed?pb=fixture'
 const CAL = 'https://calendar.google.com/calendar/embed?src=fixture'
@@ -257,6 +258,12 @@ const FIXTURES: Record<string, string> = {
   faintveil: page(`<style>${PF.replace('#000', '#fff')}footer::before{content:"";position:absolute;inset:0;background:#fff;opacity:.2}</style><footer><div data-privacy-links><a href="/integritet" style="color:#6b6b6b">Integritetspolicy</a></div></footer>`),
   faintveil3: page(`<style>${PF.replace('#000', '#fff')}footer::before{content:"";position:absolute;inset:0;background:#fff;opacity:.3}</style><footer><div data-privacy-links><a href="/integritet" style="color:#6b6b6b">Integritetspolicy</a></div></footer>`),
   fainturl: page(`<style>${PF}footer::before{content:"";position:absolute;inset:0;background-image:url("/texture.png");opacity:.1}</style><footer>${whiteLink}</footer>`),
+  // #21: a scroll-triggered entrance animation (as the starter's [data-animate]) fades the footer in
+  // from red over 1.5 s when it enters the view. A shot taken mid-animation shows red.
+  animfooter: page(`<style>footer{background:#fff;padding:24px}footer.in{animation:enter 1.5s linear}@keyframes enter{from{background:#f00}to{background:#fff}}</style>${banner()}
+  <main style="height:1600px">Start</main>
+  <footer><div data-privacy-links><a href="/integritet" style="color:#333">Integritetspolicy</a></div></footer>
+  <script>new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) e.target.classList.add('in') }).observe(document.querySelector('footer'))</script>`),
   // A client site shows its map from sm up; phones get an "open in Google Maps" link instead.
   mobilehidden: page(`<style>@media (max-width: 639px) { .map { display: none } }</style>${banner()}
   <div class="map"><div data-consent-embed="google-maps"><button data-load>Visa</button></div></div>
@@ -561,6 +568,18 @@ try {
       '/mobilehidden/ an embed hidden at 360px gets no placeholder or map shot there, and both at 1280px',
       names,
     )
+  }
+  {
+    // #21: the footer shot waits for the entrance animation: its top-left pixel is the final white.
+    const out = join(dir, 'shots-animfooter')
+    const files = await shots(browser, BASE, ['/animfooter/'], out, [1280], { stub: true })
+    const footer = files.find((f) => f.endsWith('-footer.png'))!
+    const { data, info } = await sharp(footer).raw().toBuffer({ resolveWithObject: true })
+    const at = (x: number, y: number) => [...data.subarray((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 3)]
+    // The footer is the last thing on the page: the 800px shot ends with it, under the fixed banner
+    // (about 30px). 50px up from the bottom, at the right edge, is the footer's own background.
+    const pixel = at(info.width - 4, info.height - 50)
+    expect(pixel.every((c) => c >= 250), '/animfooter/ the footer shot is taken after the 1.5 s entrance animation, not mid-way (#21)', pixel)
   }
 } finally {
   await browser.close()
