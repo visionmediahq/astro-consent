@@ -129,6 +129,9 @@ const FIXTURES: Record<string, string> = {
   widget: mixed(widget + iframeEmbed('google-maps', MAPS)),
   mixa: mixed(iframeEmbed('google-maps', MAPS) + iframeEmbed('google-calendar', CAL) + widget),
   mixb: mixed(iframeEmbed('google-calendar', CAL) + widget + iframeEmbed('google-maps', MAPS) + iframeEmbed('google-maps', MAPS)),
+  // #30: each service on one page only; the Visa alltid check must not open the other page to look.
+  solo: mixed(iframeEmbed('google-maps', MAPS)),
+  calonly: mixed(iframeEmbed('google-calendar', CAL)),
   greedya: mixed(iframeEmbed('google-maps', MAPS) + iframeEmbed('google-calendar', CAL), true),
   greedyb: mixed(iframeEmbed('google-calendar', CAL) + iframeEmbed('google-maps', MAPS), true),
   // #46: light text on the light placeholder (a dark theme without base-200), and a readable control.
@@ -288,8 +291,10 @@ for (const [name, html] of Object.entries(FIXTURES)) {
 // A live site answers in 100 ms or more, and the old page runs until the new one commits; this one
 // answers at once unless a fixture needs the old page to keep running through a navigation.
 const SLOW: Record<string, number> = { busy: 600 }
+const opened: Record<string, number> = {}
 const server = createServer((req, res) => {
   const name = (req.url ?? '/').split('?')[0]!.replace(/^\/|\/$/g, '')
+  opened[name] = (opened[name] ?? 0) + 1
   setTimeout(() => {
     try {
       const body = readFileSync(join(dir, name, 'index.html'))
@@ -393,6 +398,17 @@ try {
   {
     const rs = await checkConsentPaths(browser, BASE, ['/mixa/', '/mixb/'])
     expect(rs.every((r) => r.visaLoadsOnlyClicked && r.rememberAutoShows && r.nekaLoadsNothing), '/mixa/ /mixb/ Visa alltid loads its own service only', rs)
+  }
+  {
+    // Per page: Visa (open, reload), Visa alltid (open, reload), Neka (open). A search that opens the
+    // other page to look for the service would make it 6.
+    for (const k of ['solo', 'calonly']) opened[k] = 0
+    const rs = await checkConsentPaths(browser, BASE, ['/solo/', '/calonly/'])
+    expect(
+      rs.every((r) => r.rememberAutoShows && r.notes.some((n) => /no other page has it, checked a reload/.test(n))) && opened.solo === 5 && opened.calonly === 5,
+      '/solo/ /calonly/ Visa alltid on a service on one page only reloads that page without opening the other (#30)',
+      { opened: { solo: opened.solo, calonly: opened.calonly }, rs },
+    )
   }
   {
     const rs = await checkConsentPaths(browser, BASE, ['/greedya/', '/greedyb/'])

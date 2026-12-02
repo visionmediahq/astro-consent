@@ -1114,11 +1114,17 @@ describe('root styles (a client site: daisyUI added where main had none)', () =>
 })
 
 describe('consent paths: Visa alltid pairing', () => {
-  it('tries every other page from the next one, then a reload of the page itself', () => {
-    expect(rememberCandidates(['/a', '/b', '/c'], 0)).toEqual(['/b', '/c', '/a'])
-    expect(rememberCandidates(['/a', '/b', '/c'], 1)).toEqual(['/c', '/a', '/b'])
-    expect(rememberCandidates(['/a', '/b', '/c'], 2)).toEqual(['/a', '/b', '/c'])
-    expect(rememberCandidates(['/a'], 0)).toEqual(['/a'])
+  const all = () => true
+  it('tries every other page that has the service from the next one, then a reload of the page itself', () => {
+    expect(rememberCandidates(['/a', '/b', '/c'], 0, all)).toEqual(['/b', '/c', '/a'])
+    expect(rememberCandidates(['/a', '/b', '/c'], 1, all)).toEqual(['/c', '/a', '/b'])
+    expect(rememberCandidates(['/a', '/b', '/c'], 2, all)).toEqual(['/a', '/b', '/c'])
+    expect(rememberCandidates(['/a'], 0, all)).toEqual(['/a'])
+  })
+  it('#30: pages known not to have the service are never opened; on one page only, straight to the reload', () => {
+    const has = (p: string) => p === '/c'
+    expect(rememberCandidates(['/a', '/b', '/c', '/d'], 0, has)).toEqual(['/c', '/a'])
+    expect(rememberCandidates(['/a', '/b', '/c', '/d'], 2, has)).toEqual(['/c'])
   })
 
   const counts = (c: Partial<RememberCounts> = {}): RememberCounts => ({ clicked: true, same: 2, sameActive: 2, other: 1, otherActive: 0, banner: false, ...c })
