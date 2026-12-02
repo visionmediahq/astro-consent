@@ -1,7 +1,7 @@
 // What a site's own CSS can do to the package's markup, and what the package must survive.
 import { expect, test, type Locator } from '@playwright/test'
 import { parseColour, wcagContrast } from '../../ci/rollout/lib/colour'
-import { action, banner, stub } from './helpers'
+import { NOTICE, action, banner, stub } from './helpers'
 
 /**
  * The colour of `property` on `el` as it is painted, and the background behind it: the element's
@@ -78,6 +78,26 @@ test.describe('site styles', () => {
       expect(hit, `${name} is the topmost element at its centre`).toBe(true)
     }
   })
+
+  // #161: a site whose theme gives h1/h2 a display font (Fraunces, in the pre-QA report) drew the banner's
+  // title in it. The title is a label, not a section of the page: no heading, and the body's font.
+  for (const [mode, url] of [['consent', '/'], ['notice', `${NOTICE}/`]] as const) {
+    test(`the ${mode} banner adds no heading to the page and its title keeps the body font under a site's heading font`, async ({ page, context }) => {
+      await stub(context)
+      await page.goto(url)
+      await expect(banner(page)).toBeVisible()
+      await page.addStyleTag({ content: '@layer base { h1, h2, h3, h4 { font-family: Georgia, serif; font-size: 2.5rem; letter-spacing: 0.1em } }' })
+      await expect(banner(page).locator('h1, h2, h3, h4, h5, h6, [role="heading"]')).toHaveCount(0)
+      const fonts = await banner(page).evaluate((el) => {
+        const title = el.querySelector('[data-consent-title]')!
+        const style = getComputedStyle(title)
+        return { title: style.fontFamily, size: style.fontSize, body: getComputedStyle(document.body).fontFamily, weight: style.fontWeight }
+      })
+      expect(fonts.title).toBe(fonts.body)
+      expect(fonts.size).toBe('16px')
+      expect(Number(fonts.weight)).toBeGreaterThanOrEqual(600)
+    })
+  }
 
   test("a client site's focused skip link at z-index 100 stays above the banner", async ({ page, context }) => {
     await stub(context)

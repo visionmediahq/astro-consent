@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- New: German. The banner, the settings, the embed and widget placeholders and the privacy links
+  speak German on pages with `lang="de"` or `Astro.currentLocale` `de` (`src/text/de.json`), with
+  German names and descriptions for the services. `privacy.json` accepts `policy_urls.de`. The
+  wording is pinned in `tests/unit/consent-terms.de.json`. `CONSENT_VERSION` is unchanged: no
+  visitor is asked again. The German text was written without a native speaker's review (#163).
+- The banner's titles ("Så mäter vi besök", "Vi använder cookies…", "Inställningar") are a bold
+  16px paragraph, not an `h2`: the banner adds no heading to the page's outline, and a site whose
+  theme gives headings a display font no longer draws the banner's title in it (#161). Markup only:
+  the `CONSENT_VERSION` hash is unchanged.
+- `PrivacyLinks`: a `justify-*` class from the host aligns the links (`class="justify-start
+  md:justify-end"`); the component then sets none itself, so `justify-start!` is no longer needed.
+  Without one they stay centred (#18).
+- `ConsentEmbed` takes `class`, merged onto the box: `class="h-80 md:h-[420px]"` sizes it per
+  breakpoint without a wrapper. A class that gives the box a definite height at every width
+  (`h-80`, `min-h-64`, `h-[22rem]`) drops the default `16 / 9`, which would set the width from the
+  height; `max-h-*`, `h-auto`, `h-full` or a breakpoint-only height keep it, so the box never loses
+  its height once the placeholder is gone. An `aspect` the site passes is kept (#16).
+- `lang` attributes: Swedish fallback text on a page in an unsupported language carries
+  `lang="sv"` (banner, privacy links, placeholders), and English placeholders carry `lang="en"`, so
+  screen readers use the right voice. An embed's own box gets none (#156, component part).
+
 ## 1.3.0
 
 - New: a `youtube` service (category `external`, vendor Google Ireland Ltd).

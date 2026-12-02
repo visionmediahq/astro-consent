@@ -4,7 +4,7 @@
 import type { ImageMetadata } from 'astro'
 import { Image } from 'astro:assets'
 import { serviceText, type ServiceSlug } from '../services'
-import { TEXTS, resolveLang } from '../text'
+import { TEXTS, langAttribute, resolveLang } from '../text'
 
 interface Props {
   service: ServiceSlug
@@ -13,7 +13,7 @@ interface Props {
   infoId: string
   /** When set, a link to open the content at the provider is rendered. */
   openHref?: string
-  /** Language of the texts; defaults to the page's locale, else Swedish. */
+  /** Language of the texts, as the site gave it (unresolved); defaults to the page's locale, else Swedish. */
   lang?: string
   /**
    * The site's own image, drawn behind the controls. Checked by the caller (posterError). Needs a
@@ -35,7 +35,7 @@ const fill = (text: string, vars: Record<string, string>): string =>
 ---
 
 {/* In normal flow, not absolute: on a narrow screen the box grows instead of clipping. */}
-<div data-placeholder class:list={['flex flex-1 flex-col justify-between gap-3 p-4', poster && 'rounded-box bg-black/65 text-white']}>
+<div data-placeholder lang={langAttribute(Astro.props.lang, Astro.currentLocale)} class:list={['flex flex-1 flex-col justify-between gap-3 p-4', poster && 'rounded-box bg-black/65 text-white']}>
   <div class="text-base sm:text-sm" id={infoId}>
     <slot>
       <p>{fill(t.embed.info, { title, name })}</p>

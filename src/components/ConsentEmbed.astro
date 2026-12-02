@@ -9,7 +9,7 @@ import { embedFor } from '../embed-url'
 import { posterError } from '../poster'
 import { scanError } from '../scan'
 import { type ServiceSlug, srcMatchesService } from '../services'
-import { TEXTS, resolveLang } from '../text'
+import { TEXTS, langAttribute, resolveLang } from '../text'
 import EmbedPlaceholder from './EmbedPlaceholder.astro'
 
 interface Props {
@@ -19,8 +19,13 @@ interface Props {
   /** Link to open the content at the provider; defaults to the service's link for `src`. */
   href?: string
   title: string
-  /** CSS aspect-ratio of the box, e.g. "16 / 9"; defaults to the service's, else 16 / 9. */
+  /**
+   * CSS aspect-ratio of the box, e.g. "16 / 9"; defaults to the service's, else 16 / 9. With a height
+   * class in `class` and no `aspect`, there is none: the class sets the height.
+   */
   aspect?: string
+  /** Classes on the box, e.g. "h-80 md:h-[420px]" to size it per breakpoint (#16). */
+  class?: string
   id?: string
   /** Language of the placeholder; defaults to the page's locale, else Swedish. */
   lang?: string
@@ -64,11 +69,18 @@ else if (!embed) unavailable(`rewrote its src to ${hostOf(proposed.src)}, which 
 // No per-instance id exists (`id` is optional), so the info element gets a random suffix.
 const infoId = `${id ?? 'consent-embed-' + crypto.randomUUID().slice(0, 8)}-info`
 const openHref = href ?? embed?.href
-const aspect = Astro.props.aspect ?? embed?.aspect ?? '16 / 9'
+// #16: a height class with the default aspect would set the box's width from its height, so a class
+// that gives the box a definite height at every width means no aspect-ratio; an `aspect` the site
+// passes is kept. Only such a class counts: after consent the placeholder is removed, and a box with
+// no aspect and no definite height (max-h-*, h-auto, h-fit, h-full or a fraction in an auto-height
+// parent, or md:h-… alone on a phone) would be 0px tall. Unprefixed h-, min-h- or size- with a length.
+const DEFINITE_HEIGHT = /^!?(?:h|min-h|size)-(?:\d+(?:\.\d+)?|px|screen|dvh|svh|lvh|\[[^\]%]+\])!?$/
+const hostSetsHeight = (Astro.props.class ?? '').split(/\s+/).some((c) => DEFINITE_HEIGHT.test(c))
+const aspect = Astro.props.aspect ?? (hostSetsHeight ? 'auto' : (embed?.aspect ?? '16 / 9'))
 ---
 
 {!embed ? (
-  <div id={id} class="flex items-center rounded-box bg-base-200 p-4 text-base text-base-content sm:text-sm">
+  <div id={id} lang={langAttribute(Astro.props.lang, Astro.currentLocale)} class:list={['flex items-center rounded-box bg-base-200 p-4 text-base text-base-content sm:text-sm', Astro.props.class]}>
     <p>{TEXTS[lang].embed.unavailable.replace('{title}', title)}</p>
   </div>
 ) : (
@@ -76,7 +88,7 @@ const aspect = Astro.props.aspect ?? embed?.aspect ?? '16 / 9'
   id={id}
   data-consent-embed={service}
   data-autoplay={embed.autoplay}
-  class:list={['relative flex flex-col rounded-box bg-base-200 text-base-content data-active:overflow-hidden', poster && 'isolate']}
+  class:list={['relative flex flex-col rounded-box bg-base-200 text-base-content data-active:overflow-hidden', poster && 'isolate', Astro.props.class]}
   style={aspect === 'auto' ? undefined : `aspect-ratio: ${aspect}`}
 >
   <template data-payload>
@@ -91,11 +103,11 @@ const aspect = Astro.props.aspect ?? embed?.aspect ?? '16 / 9'
   </template>
   {
     Astro.slots.has('placeholder') ? (
-      <EmbedPlaceholder service={service} title={title} infoId={infoId} openHref={openHref} lang={lang} poster={poster}>
+      <EmbedPlaceholder service={service} title={title} infoId={infoId} openHref={openHref} lang={Astro.props.lang} poster={poster}>
         <slot name="placeholder" />
       </EmbedPlaceholder>
     ) : (
-      <EmbedPlaceholder service={service} title={title} infoId={infoId} openHref={openHref} lang={lang} poster={poster} />
+      <EmbedPlaceholder service={service} title={title} infoId={infoId} openHref={openHref} lang={Astro.props.lang} poster={poster} />
     )
   }
 </div>

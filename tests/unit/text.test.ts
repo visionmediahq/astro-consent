@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { LANGS, TEXTS, resolveLang } from '../../src/text/index'
+import { LANGS, TEXTS, langAttribute, resolveLang } from '../../src/text/index'
 
 const sv = TEXTS.sv
 
@@ -90,7 +90,11 @@ test('resolveLang: the prop wins, normalised; unsupported is Swedish', () => {
   expect(resolveLang('en')).toBe('en')
   expect(resolveLang('en-GB')).toBe('en')
   expect(resolveLang('EN')).toBe('en')
-  expect(resolveLang('de', 'en')).toBe('sv')
+  expect(resolveLang('fr', 'en')).toBe('sv')
+  // #163: German is supported, from the prop or the page's locale.
+  expect(resolveLang('de')).toBe('de')
+  expect(resolveLang('de-AT')).toBe('de')
+  expect(resolveLang(undefined, 'de')).toBe('de')
   expect(resolveLang('', 'en')).toBe('en')
   expect(resolveLang(undefined, 'en')).toBe('en')
   expect(resolveLang(undefined, 'sv')).toBe('sv')
@@ -118,4 +122,22 @@ test('the button labels are the agreed Swedish wording', () => {
   expect(get('categories.statistics.label')).toBe('Statistik')
   expect(get('categories.marketing.label')).toBe('Marknadsföring')
   expect(get('embed.open')).toBe('Öppna i {name}')
+})
+
+// #156: Swedish text on a page in another language needs lang="sv", or a screen reader reads it with
+// that page's voice. Swedish on a Swedish page, or one that says nothing, needs no attribute.
+test('langAttribute: the text language unless it is Swedish on a Swedish or unknown page', () => {
+  expect(langAttribute(undefined, undefined)).toBeUndefined()
+  expect(langAttribute('sv', undefined)).toBeUndefined()
+  expect(langAttribute('sv-SE', undefined)).toBeUndefined()
+  expect(langAttribute(undefined, 'sv')).toBeUndefined()
+  expect(langAttribute('', '')).toBeUndefined()
+  expect(langAttribute('en', undefined)).toBe('en')
+  expect(langAttribute('en-GB', 'sv')).toBe('en')
+  expect(langAttribute(undefined, 'en')).toBe('en')
+  // An unsupported page language falls back to Swedish text, which says so.
+  expect(langAttribute('fr', undefined)).toBe('sv')
+  expect(langAttribute(undefined, 'fr-CA')).toBe('sv')
+  expect(langAttribute('sv', 'fr')).toBeUndefined()
+  expect(langAttribute(undefined, 'de')).toBe('de')
 })

@@ -10,12 +10,15 @@ export interface Service {
   name: string
   /** English name, only where `name` is Swedish. */
   name_en?: string
+  /** German name, only where it differs from the English one (or `name`). */
+  name_de?: string
   vendor: string
   category: Exclude<Category, 'necessary'>
   /** Lower-case substrings of a request URL (host, or host + path) that identify the service. */
   match: string[]
   description_sv: string
   description_en: string
+  description_de: string
 }
 
 export const SERVICES: Record<ServiceSlug, Service> = {
@@ -26,16 +29,19 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     match: ['google.com/maps', 'maps.google.', 'maps.googleapis.com', 'maps.gstatic.com', 'places.googleapis.com'],
     description_sv: 'Kartor från Google.',
     description_en: 'Maps from Google.',
+    description_de: 'Karten von Google.',
   },
   'google-calendar': {
     // Registry name is Swedish (shown in the banner and placeholder); the slug stays English.
     name: 'Google Kalender',
     name_en: 'Google Calendar',
+    name_de: 'Google Kalender',
     vendor: 'Google Ireland Ltd',
     category: 'external',
     match: ['calendar.google.com'],
     description_sv: 'Kalendrar från Google.',
     description_en: 'Calendars from Google.',
+    description_de: 'Kalender von Google.',
   },
   'google-analytics': {
     name: 'Google Analytics',
@@ -44,6 +50,7 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     match: ['googletagmanager.com', 'google-analytics.com', 'analytics.google.com'],
     description_sv: 'Besöksstatistik från Google.',
     description_en: 'Visitor statistics from Google.',
+    description_de: 'Besucherstatistiken von Google.',
   },
   'google-ads': {
     name: 'Google Ads',
@@ -52,15 +59,18 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     match: ['googleadservices.com', 'doubleclick.net', 'googlesyndication.com'],
     description_sv: 'Annonsmätning från Google.',
     description_en: 'Ad measurement from Google.',
+    description_de: 'Werbeerfolgsmessung von Google.',
   },
   'meta-pixel': {
     name: 'Meta-pixel',
     name_en: 'Meta Pixel',
+    name_de: 'Meta-Pixel',
     vendor: 'Meta Platforms Ireland Ltd',
     category: 'marketing',
     match: ['connect.facebook.net', 'facebook.com/tr'],
     description_sv: 'Annonsmätning från Meta (Facebook, Instagram).',
     description_en: 'Ad measurement from Meta (Facebook, Instagram).',
+    description_de: 'Werbeerfolgsmessung von Meta (Facebook, Instagram).',
   },
   elfsight: {
     name: 'Elfsight',
@@ -69,6 +79,7 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     match: ['elfsightcdn.com', 'elfsight.com'],
     description_sv: 'Flöden från sociala medier, till exempel Instagram, via Elfsight.',
     description_en: 'Social media feeds, for example Instagram, via Elfsight.',
+    description_de: 'Social-Media-Feeds, zum Beispiel von Instagram, über Elfsight.',
   },
   youtube: {
     name: 'YouTube',
@@ -78,6 +89,7 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     match: ['youtube.com', 'youtube-nocookie.com', 'youtu.be', 'ytimg.com', 'googlevideo.com'],
     description_sv: 'Videor från YouTube.',
     description_en: 'Videos from YouTube.',
+    description_de: 'Videos von YouTube.',
   },
 }
 
@@ -85,9 +97,9 @@ export const SERVICE_SLUGS = Object.keys(SERVICES) as ServiceSlug[]
 
 export function serviceText(slug: ServiceSlug, lang: Lang): { name: string; description: string } {
   const service = SERVICES[slug]
-  return lang === 'en'
-    ? { name: service.name_en ?? service.name, description: service.description_en }
-    : { name: service.name, description: service.description_sv }
+  if (lang === 'en') return { name: service.name_en ?? service.name, description: service.description_en }
+  if (lang === 'de') return { name: service.name_de ?? service.name_en ?? service.name, description: service.description_de }
+  return { name: service.name, description: service.description_sv }
 }
 
 export function isCategory(target: string): target is Category {

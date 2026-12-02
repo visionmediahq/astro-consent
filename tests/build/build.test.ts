@@ -389,6 +389,84 @@ function widget(slot: string, script = WIDGET_SCRIPT): string {
   return `<ConsentWidget service="elfsight" script="${script}" title="x"><div class="elfsight-app-x" data-elfsight-app-lazy></div>${slot}</ConsentWidget>`
 }
 
+// #18: a host aligns the links with its own justify-* class, no `!` needed; without one they are centred.
+test("PrivacyLinks: centred by default, the host's justify-* class aligns them, responsive too", TIMEOUT, () => {
+  const cases: [string, string | undefined, string[]][] = [
+    ['default', undefined, ['justify-center']],
+    ['start', 'justify-start', ['justify-start']],
+    ['center', 'justify-center text-neutral-content', ['justify-center']],
+    ['end', 'justify-end', ['justify-end']],
+    ['responsive', 'justify-start md:justify-end', ['justify-start', 'md:justify-end']],
+    ['grid-only', 'justify-items-start', ['justify-center']],
+  ]
+  const build = buildDemo('consent', (dir) =>
+    writeFileSync(
+      join(dir, 'src/pages/lankar.astro'),
+      [
+        '---',
+        "import PrivacyLinks from '@visionmediahq/astro-consent/components/PrivacyLinks.astro'",
+        'export const prerender = true',
+        '---',
+        '<html><head><title>t</title></head><body>',
+        ...cases.map(([id, cls]) => `<div id="${id}"><PrivacyLinks${cls === undefined ? '' : ` class="${cls}"`} /></div>`),
+        '</body></html>',
+      ].join('\n'),
+    ),
+  )
+  expect(build.code).toBe(0)
+  const html = build.html('lankar/index.html')
+  for (const [id, , expected] of cases) {
+    const classes = [...html.querySelector(`#${id} [data-privacy-links]`)!.classList.values()]
+    const justify = classes.filter((c) => /(?:^|:)justify-(?!items-|self-)/.test(c))
+    expect(justify, id).toEqual(expected)
+    expect(classes, id).toContain('flex')
+  }
+})
+
+// #16: the host sizes the box per breakpoint with `class`. A height class drops the default aspect,
+// which would otherwise set the width from the height; an explicit `aspect` is kept as asked. Only a
+// height that holds at every width counts: after consent the placeholder is gone, and a box with no
+// aspect and no definite height (max-h, h-auto, h-full in an auto parent, md:h-… on a phone) is 0px tall.
+test('ConsentEmbed class: merged onto the root; a height class without aspect drops the default 16 / 9', TIMEOUT, () => {
+  const MAP = 'https://www.google.com/maps/embed?pb=1'
+  const build = buildDemo('consent', (dir) =>
+    writeFileSync(
+      join(dir, 'src/pages/storlek.astro'),
+      page(
+        ['export const prerender = true'],
+        [
+          `<ConsentEmbed id="auto" service="google-maps" src="${MAP}" title="a" aspect="auto" class="h-80 md:h-[420px]" />`,
+          `<ConsentEmbed id="height" service="google-maps" src="${MAP}" title="b" class="min-h-64 lg:h-96" />`,
+          `<ConsentEmbed id="other" service="google-maps" src="${MAP}" title="c" class="shadow-lg" />`,
+          `<ConsentEmbed id="asked" service="google-maps" src="${MAP}" title="d" aspect="4 / 3" class="h-80" />`,
+          `<ConsentEmbed id="bp" service="google-maps" src="${MAP}" title="e" class="md:h-[420px]" />`,
+          `<ConsentEmbed id="maxh" service="google-maps" src="${MAP}" title="f" class="max-h-96" />`,
+          `<ConsentEmbed id="hauto" service="google-maps" src="${MAP}" title="g" class="h-auto" />`,
+          `<ConsentEmbed id="hfull" service="google-maps" src="${MAP}" title="h" class="h-full" />`,
+          `<ConsentEmbed id="arb" service="google-maps" src="${MAP}" title="i" class="h-[22rem]" />`,
+        ].join('\n'),
+      ),
+    ),
+  )
+  expect(build.code).toBe(0)
+  const html = build.html('storlek/index.html')
+  const root = (id: string) => html.querySelector(`#${id}`)!
+  expect(root('auto').classList.contains('h-80')).toBe(true)
+  expect(root('auto').classList.contains('md:h-[420px]')).toBe(true)
+  for (const id of ['auto', 'height', 'other', 'asked']) {
+    // The DOM contract and the component's own classes are unchanged.
+    expect(root(id).getAttribute('data-consent-embed'), id).toBe('google-maps')
+    expect(root(id).classList.contains('relative'), id).toBe(true)
+    expect(root(id).querySelector('[data-placeholder] [data-load]'), id).not.toBeNull()
+  }
+  expect(root('auto').hasAttribute('style')).toBe(false)
+  expect(root('height').hasAttribute('style')).toBe(false)
+  expect(root('other').getAttribute('style')).toBe('aspect-ratio: 16 / 9')
+  expect(root('asked').getAttribute('style')).toBe('aspect-ratio: 4 / 3')
+  for (const id of ['bp', 'maxh', 'hauto', 'hfull']) expect(root(id).getAttribute('style'), id).toBe('aspect-ratio: 16 / 9')
+  expect(root('arb').hasAttribute('style')).toBe(false)
+})
+
 describe('ConsentWidget', () => {
   test('build fails on a widget whose service is not in privacy.json', TIMEOUT, () => {
     const build = buildDemo('consent', (dir) => {
@@ -555,6 +633,81 @@ describe('banner and footer markup', () => {
       expect(page.querySelector('[data-privacy-links] [data-consent-open]')!.text.trim()).toBe(TEXTS.en.links.settings)
       expect(page.querySelector('[data-privacy-links]')!.getAttribute('lang')).toBe('en')
       for (const fragment of swedishOnly({ n: TEXTS.sv.notice, l: TEXTS.sv.links })) expect(markup(page), fragment).not.toContain(fragment)
+    })
+
+    // #156: Swedish fallback text on a page in an unsupported language says it is Swedish, and the
+    // English placeholder says it is English, like the banner and the links do.
+    test('a page in an unsupported language: banner, links and placeholder carry lang="sv"; an English placeholder lang="en"', TIMEOUT, () => {
+      const build = buildDemo('consent', (dir) =>
+        writeFileSync(
+          join(dir, 'src/pages/fr.astro'),
+          [
+            '---',
+            EMBED_IMPORT,
+            "import Base from '../layouts/Base.astro'",
+            'export const prerender = true',
+            '---',
+            '<Base title="fr" lang="fr">',
+            '<ConsentEmbed id="fr-map" lang="fr" service="google-maps" src="https://www.google.com/maps/embed?pb=fr" title="Carte" />',
+            '<ConsentEmbed id="fr-bad" lang="fr" service="google-maps" src="https://example.com/x" title="Autre" />',
+            '<ConsentEmbed id="en-map" lang="en" service="google-maps" src="https://www.google.com/maps/embed?pb=en" title="Map" />',
+            '<ConsentEmbed id="sv-map" service="google-maps" src="https://www.google.com/maps/embed?pb=sv" title="Karta" />',
+            '</Base>',
+          ].join('\n'),
+        ),
+      )
+      expect(build.code).toBe(0)
+      const page = build.html('fr/index.html')
+      expect(page.querySelector('[data-consent-banner]')!.getAttribute('lang')).toBe('sv')
+      expect(page.querySelector('[data-privacy-links]')!.getAttribute('lang')).toBe('sv')
+      expect(page.querySelector('#fr-map [data-placeholder]')!.getAttribute('lang')).toBe('sv')
+      expect(page.querySelector('#fr-bad')!.getAttribute('lang')).toBe('sv')
+      expect(page.querySelector('#en-map [data-placeholder]')!.getAttribute('lang')).toBe('en')
+      expect(page.querySelector('#sv-map [data-placeholder]')!.hasAttribute('lang')).toBe(false)
+      // The embed's root holds the provider's content once shown: it gets no lang of its own.
+      expect(page.querySelector('#fr-map')!.hasAttribute('lang')).toBe(false)
+      expect(consentBuild.html('en/map/index.html').querySelector('#en-map [data-placeholder]')!.getAttribute('lang')).toBe('en')
+    })
+
+    // #163: a German page gets German everywhere, and its own policy URL.
+    test('a German page: German banner, links and placeholder, lang="de", policy_urls.de, no Swedish text', TIMEOUT, () => {
+      const DE_POLICY = 'https://demo.test/de/datenschutz'
+      const build = buildDemo('consent', (dir) => {
+        const privacy = JSON.parse(readFileSync(join(dir, 'src/data/privacy.json'), 'utf8')) as { policy_urls?: Record<string, string> }
+        writePrivacy(dir, { ...privacy, policy_urls: { ...privacy.policy_urls, de: DE_POLICY } })
+        writeFileSync(
+          join(dir, 'src/pages/de.astro'),
+          [
+            '---',
+            EMBED_IMPORT,
+            "import Base from '../layouts/Base.astro'",
+            'export const prerender = true',
+            '---',
+            '<Base title="de" lang="de">',
+            '<ConsentEmbed id="de-map" lang="de" service="google-maps" src="https://www.google.com/maps/embed?pb=de" title="Anfahrt" />',
+            '</Base>',
+          ].join('\n'),
+        )
+      })
+      expect(build.code).toBe(0)
+      const page = build.html('de/index.html')
+      const banner = page.querySelector('[data-consent-banner]')!
+      expect(banner.getAttribute('lang')).toBe('de')
+      expect(banner.querySelector('[data-consent-action="all"]')!.text.trim()).toBe(TEXTS.de.consent.acceptAll)
+      expect(banner.querySelector('[data-consent-action="none"]')!.text.trim()).toBe(TEXTS.de.consent.decline)
+      expect(banner.querySelector(`a[href="${DE_POLICY}"]`)!.text.trim()).toBe(TEXTS.de.consent.more)
+      expect(banner.querySelector('[data-consent-service="google-calendar"]')!.text).toContain('Google Kalender')
+      const links = page.querySelector('[data-privacy-links]')!
+      expect(links.getAttribute('lang')).toBe('de')
+      expect(links.querySelector(`a[href="${DE_POLICY}"]`)!.text.trim()).toBe(TEXTS.de.links.policy)
+      const placeholder = page.querySelector('#de-map [data-placeholder]')!
+      expect(placeholder.getAttribute('lang')).toBe('de')
+      expect(placeholder.querySelector('[data-load]')!.text.trim()).toBe('Google Maps anzeigen')
+      expect(placeholder.text).toContain('Anfahrt wird von Google Maps geladen')
+      const germanFragments = values(TEXTS.de).flatMap(fragments)
+      const swedishNotGerman = values(TEXTS.sv).flatMap(fragments).filter((f) => !germanFragments.some((de) => de.includes(f)))
+      const html = markup(page)
+      for (const fragment of swedishNotGerman) expect(html, fragment).not.toContain(fragment)
     })
 
     test('/ keeps Swedish text and no lang attribute on the banner or the links', () => {

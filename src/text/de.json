@@ -1,0 +1,50 @@
+{
+  "region": "Cookie-Einstellungen",
+  "notice": {
+    "title": "So messen wir Besuche",
+    "body": "Wir messen Besuche anonym mit Umami, ohne Cookies und ohne personenbezogene Daten. Ihre Auswahl wird im Browser gespeichert.",
+    "ok": "OK",
+    "more": "Mehr dazu in der Datenschutzerklärung"
+  },
+  "consent": {
+    "title": "Ihre Auswahl zu Cookies und externen Inhalten",
+    "body": "Wir messen Besuche anonym ohne Cookies. Die Website enthält außerdem Dienste anderer Unternehmen, die erst geladen werden, wenn Sie ihnen zustimmen. Sie können Ihre Auswahl jederzeit über „Cookie-Einstellungen“ unten auf der Seite ändern.",
+    "acceptAll": "Alle akzeptieren",
+    "decline": "Ablehnen",
+    "settings": "Einstellungen",
+    "save": "Auswahl speichern",
+    "back": "Zurück",
+    "more": "Mehr erfahren",
+    "alwaysOn": "Immer aktiv",
+    "serviceRow": "{name} — immer anzeigen"
+  },
+  "categories": {
+    "necessary": {
+      "label": "Notwendig",
+      "description": "Erforderlich, damit die Website funktioniert, zum Beispiel für das Kontaktformular und um Ihre Auswahl hier zu speichern."
+    },
+    "external": {
+      "label": "Externe Inhalte",
+      "description": "Karten und andere Inhalte, die von anderen Unternehmen geladen werden. Diese erhalten Ihre IP-Adresse und können Cookies setzen, wenn die Inhalte angezeigt werden."
+    },
+    "statistics": {
+      "label": "Statistik",
+      "description": "Analysetools anderer Unternehmen, die Cookies setzen, um zu verfolgen, wie die Website genutzt wird."
+    },
+    "marketing": {
+      "label": "Marketing",
+      "description": "Werbe- und Marketingtools, die Cookies setzen, um Sie über Websites hinweg zu verfolgen."
+    }
+  },
+  "embed": {
+    "show": "{name} anzeigen",
+    "remember": "Inhalte von {name} immer anzeigen",
+    "info": "{title} wird von {name} geladen. Beim Anzeigen wird Ihre IP-Adresse dorthin übertragen, und es können Cookies gesetzt werden.",
+    "open": "In {name} öffnen",
+    "unavailable": "{title} kann nicht angezeigt werden."
+  },
+  "links": {
+    "settings": "Cookie-Einstellungen",
+    "policy": "Datenschutzerklärung"
+  }
+}
