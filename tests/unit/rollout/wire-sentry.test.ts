@@ -262,7 +262,9 @@ describe('run.ts wire: the Sentry bundle as the last commit on consent-banner', 
   test('with the fonts: three commits, banner, fonts, Sentry', async () => {
     const dir = pilotDir()
     runDetect(dir, ['site-1218869363.se'])
-    const css = readFileSync(join(FIXTURES, 'fonts-wire', 'css2', 'figtree.css.txt'), 'utf8')
+    // Figtree's recorded answer stands in, once under each name the URL asks for (#98 refuses a family left out).
+    const figtree = readFileSync(join(FIXTURES, 'fonts-wire', 'css2', 'figtree.css.txt'), 'utf8')
+    const css = ['Montserrat', 'Poppins'].map((name) => figtree.replaceAll("'Figtree'", `'${name}'`).replaceAll('/s/figtree/', `/s/${name.toLowerCase()}/`)).join('')
     const fontsUrl = 'https://fonts.googleapis.com/css2?family=Montserrat:wght@100;200;300;400&family=Poppins:wght@300;400&display=swap'
     const fetch = async (url: string) => {
       const enc = (s: string) => new TextEncoder().encode(s)
@@ -409,13 +411,13 @@ describe('run.ts sentry: the bundle alone on sentry-selfhost', { timeout: 20_000
     expect(r.output).toContain('no Sentry CDN load to self-host (status none)')
   })
 
-  test('refused (exit 3) while another flow has an open PR or an unmerged branch; it asks about all three', async () => {
+  test('refused (exit 3) while another flow has an open PR or an unmerged branch; it asks about all four', async () => {
     const dir = liveDir()
     runDetect(dir, ['site-1218869363.se'])
     const asked: string[] = []
     const r = await runSentry(dir, { dryRun: false, bundle, openPrs: async (_r, b) => (asked.push(b), b === 'fonts-selfhost' ? ['https://github.com/visionmediahq/site/pull/7'] : []) })
     expect(r.code).toBe(3)
-    expect(asked).toEqual(['consent-banner', 'fonts-selfhost', 'astro-consent-update'])
+    expect(asked).toEqual(['consent-banner', 'fonts-selfhost', 'astro-consent-update', 'site-language'])
     expect(r.output).toContain('open fonts-selfhost PR https://github.com/visionmediahq/site/pull/7: merge or close it first, then detect and sentry again')
     git(dir, 'switch', '-q', '-c', 'consent-banner')
     writeFileSync(join(dir, 'x.txt'), 'x')

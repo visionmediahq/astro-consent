@@ -5,7 +5,9 @@
 // fonts-selfhost with the branch in each name: evidence-fonts-selfhost/, verify-fonts-selfhost.json).
 //
 //   1 lockfile    npm ci in both; package-lock diff against main within the allowlist, and
-//                 `npm ls astro vite @tailwindcss/vite` the same on both sides. fonts-selfhost and
+//                 `npm ls astro vite @tailwindcss/vite` the same on both sides. astro-consent-update:
+//                 only the two package files changed, the package moved up; site-language: those,
+//                 src/data/privacy.json and .astro files, the package not moved down. fonts-selfhost and
 //                 sentry-selfhost: package.json and package-lock.json exactly main's, and only the
 //                 fonts' (or the Sentry bundle's) files changed
 //   2 build       npm run build on the branch; on consent-banner, every daisyUI part the banner
@@ -18,7 +20,7 @@
 //                 #93) before consent and logs no console error main didn't; a registry request on
 //                 a page detect didn't know is a detect miss
 //   4 consent-paths  Visa / Visa alltid / Neka on every page with an embed
-//   5 clip        no banner or embed button clipped or cut off by an overflow:hidden ancestor, no
+//   5 clip        no banner or embed button clipped or cut off by an ancestor (overflow, clip-path), no
 //                 banner button covered, every daisyUI switch, badge and checkbox in the banner's
 //                 settings view and the placeholders with a border and switches and checkboxes not
 //                 shrunk to a sliver (#115), no page wider than
@@ -32,6 +34,11 @@
 //                 character shown in a self-hosted family within its kept unicode-ranges
 //   9 docker      the pushed branch cloned clean, built with its Dockerfile, steps 3–4 (and 8's
 //                 requests) against it
+//  10 language    on a site with English or German pages (#156): no Swedish text of the package
+//                 in the banner (both views), a placeholder or the privacy links of the first five
+//                 pages of each language and every one with an embed (a page where none of them
+//                 is shown fails: nothing was checked); clip (5) also measures the first page of
+//                 each language. Skipped on a site without them
 //
 // `main` is built in a git worktree beside the clone (`<clone>-main`), so its node_modules and dist
 // never sit inside the site where Tailwind's source scan or tsc could see them.
@@ -46,6 +53,7 @@ import { type ClipResult, checkClip } from './checks/clip'
 import { type RootStyles, checkRootStyles, diffRootStyles } from './checks/root-styles'
 import { type ConsentPathResult, checkConsentPaths } from './checks/consent-paths'
 import { type ContrastRow, checkContrast, formatContrast } from './checks/contrast'
+import { checkLanguage, firstLanguagePages, languagePages, type LanguageResult, swedishFragments, swedishServiceFragments } from './checks/language'
 import { checkEmbedBoxes, compareEmbedHeights, type EmbedBox } from './checks/embed-size'
 import {
   checkCoverage,
@@ -65,7 +73,9 @@ import { fontsCheckPaths, isCmsAdminRoute, listPages, MISSING_PREFIX } from './c
 import { checkRequests, formatRequests, isSentryEntry, type RequestResult } from './checks/requests'
 import { checkSentrySource } from './checks/sentry'
 import { shots } from './checks/shots'
-import { isRoute, routeOf } from './detect/structure'
+import { isRoute, routeOf, siteLangsOf } from './detect/structure'
+import { languagesOfReport } from './lib/report'
+import { TEXTS } from '../../src/text/index'
 import { DockerDown, dockerCheck, dockerDownMessage } from './docker'
 import { type Exec, type ExecResult, exec as realExec, tail } from './lib/exec'
 import { builtCss, neededParts, type Part, partsMissingFromBuild } from './lib/daisyui'
@@ -76,11 +86,13 @@ import { diskSite } from './lib/site-files'
 import { toolLine, type ToolVersion, toolVersion } from './lib/tool-version'
 import { isUp, type Preview, previewLog, ssrEntry, startPreview } from './preview'
 import { type Flow, FLOWS, flowOf, FONTS_MARKER, isToolFontsCss, statePath, STEPS, type StepName } from './flows'
-import type { Report, StepResult, VerifyResult } from './types'
+import type { Report, SiteLang, StepResult, VerifyResult } from './types'
 import type { ServiceSlug } from '../../src/services'
 import { CHROME_UA, FONTS_CSS, FONTS_DIR, type FontFetch, httpFetch } from './wire/fonts'
 import { SENTRY_BRANCH } from './wire/sentry'
 import { compareVersions, installedOf, UPDATE_BRANCH } from './wire/update'
+import { LANG_BRANCH } from './wire/lang'
+import { PRIVACY_JSON } from './wire/privacy'
 import { type Face, parseCss2 } from './wire/fonts-css'
 
 export type { Exec } from './lib/exec'
@@ -106,6 +118,8 @@ export interface Checks {
   shots(base: string, paths: string[], outDir: string): Promise<string[]>
   /** Step 8: every path at `widths` (default 360 and 1280), Google Fonts blocked and counted. */
   fonts(base: string, paths: string[], opts?: { widths?: number[] }): Promise<FontsPage[]>
+  /** Step 10 (#156): the package's Swedish text found on each page of another language. */
+  language(base: string, pages: { path: string; lang: SiteLang }[]): Promise<LanguageResult[]>
   /** Step 2: the daisyUI parts the banner uses that have no rule in the CSS built into `distDir` (#101). */
   daisyuiParts(distDir: string): Part[]
   close(): Promise<void>
@@ -205,6 +219,7 @@ export function browserChecks(): Checks {
     contrast: async (base, paths) => checkContrast(await get(), base, paths, { stub: true }),
     shots: async (base, paths, outDir) => shots(await get(), base, paths, outDir, [360, 1280], { stub: true }),
     fonts: async (base, paths, opts) => checkFonts(await get(), base, paths, { stub: true, block: true, ...(opts?.widths ? { widths: opts.widths } : {}) }),
+    language: async (base, pages) => checkLanguage(await get(), base, pages, (lang) => [...swedishFragments(TEXTS.sv, TEXTS[lang]), ...swedishServiceFragments(lang)], { stub: true }),
     daisyuiParts: (distDir) => partsMissingFromBuild(builtCss(distDir)),
     async close() {
       if (browser) await (await browser).close()
@@ -492,6 +507,8 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
   }
 
   const ssr = demo || report.astro.output === 'server'
+  // #156: the site's other languages the banner speaks (en, de).
+  const langCodes = siteLangsOf(languagesOfReport(report).codes)
   const known = embedRoutes(report)
   const filters = filterRoutes(report)
   const expectFilter = filters.size ? (p: string) => filters.get(norm(p)) ?? null : undefined
@@ -654,16 +671,19 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
         pkgChanges = [`could not compare package.json with origin/main: ${(e as Error).message}`]
       }
       const update = BRANCH === UPDATE_BRANCH
+      // site-language (#156): the tags and privacy.json, and the install when main was behind.
+      const language = BRANCH === LANG_BRANCH
       lines.push(
-        `package.json, main → branch: ${pkgChanges.length ? 'CHANGED beyond the package' : update ? `only the ${PKG} spec changed` : `only ${PKG} added`}`,
+        `package.json, main → branch: ${pkgChanges.length ? 'CHANGED beyond the package' : update || language ? `only the ${PKG} spec changed` : `only ${PKG} added`}`,
         ...pkgChanges.map((l) => `  UNKNOWN ${l}`),
       )
       // The update commit is the install alone: the two package files, the package moved up.
       let updateOk = true
-      if (update) {
+      if (update || language) {
         const diff = await git('diff', '--name-only', 'origin/main...HEAD')
         const changed = diff.out.split('\n').filter(Boolean)
-        const extra = changed.filter((p) => p !== 'package.json' && p !== 'package-lock.json')
+        const allowed = (p: string): boolean => p === 'package.json' || p === 'package-lock.json' || (language && (p === PRIVACY_JSON || p.endsWith('.astro')))
+        const extra = changed.filter((p) => !allowed(p))
         let from: string | null = null
         let to: string | null = null
         try {
@@ -672,11 +692,14 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
         } catch {
           // reported as (none) below
         }
-        const up = from !== null && to !== null && compareVersions(to, from) > 0
+        const order = from !== null && to !== null ? compareVersions(to, from) : null
+        // The language flow installs only when main is behind the release: the same version is fine there.
+        const up = order !== null && (order > 0 || (language && order === 0))
+        const own = language ? 'package.json, package-lock.json, src/data/privacy.json and .astro files' : 'package.json and package-lock.json'
         lines.push(
-          `changed files (${changed.length}): ${diff.code === 0 ? (extra.length ? 'NOT ONLY package.json AND package-lock.json' : 'only package.json and package-lock.json') : 'git diff failed'}`,
+          `changed files (${changed.length}): ${diff.code === 0 ? (extra.length ? `NOT ONLY ${own.replace(' and ', ' AND ')}` : `only ${own}`) : 'git diff failed'}`,
           ...extra.map((p) => `  UNKNOWN ${p}`),
-          `${PKG} on main → branch: ${from ?? '(none)'} → ${to ?? '(none)'}${up ? '' : ': NOT AN UPDATE'}`,
+          `${PKG} on main → branch: ${from ?? '(none)'} → ${to ?? '(none)'}${up ? (order === 0 ? ' (not installed)' : '') : language && order !== null ? ': DOWN' : ': NOT AN UPDATE'}`,
         )
         updateOk = diff.code === 0 && extra.length === 0 && up
       }
@@ -786,6 +809,9 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
         const pass = report.classification !== 'consent' && lost.length === 0
         return { pass, lines: [...lines, pass ? 'no embed pages: nothing to check' : 'a consent site with no embed on any built page'] }
       }
+      // #156: every embed page is checked, so the first of each language with one is among them.
+      const firstLang = firstLanguagePages(mapPages, langCodes)
+      if (firstLang.length) lines.push(`first page with an embed per language: ${firstLang.join(' ')}`)
       const r = consentPathLines(await (await getChecks()).consentPaths(branch!.url, mapPages, { expectFilter }))
       return { pass: r.pass && lost.length === 0, lines: [...lines, ...r.lines] }
     },
@@ -793,7 +819,8 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
     async clip() {
       if (!bannerOnMain) return { pass: true, skipped: true, lines: ['skipped: main has no banner, so there is no banner button to measure'] }
       const c = await getChecks()
-      const rows = await c.clip(branch!.url, [...new Set(['/', ...mapPages])])
+      // #156: English labels are longer, so the first page of each other language is measured too.
+      const rows = await c.clip(branch!.url, [...new Set(['/', ...mapPages, ...firstLanguagePages(paths, langCodes)])])
       // A page that already scrolls sideways on main (a site's own wide hamburger) is not the
       // banner's doing: main is measured for those paths, and only a wider branch fails.
       // Site-wide styles (daisyUI's scrollbar and :root background, site 1243331215) are compared with
@@ -820,7 +847,7 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
       for (const r of rows) {
         const onMain = r.kind === 'page' && r.clipped ? mainW.get(`${r.path} ${r.width}`) : undefined
         if (onMain !== undefined && onMain >= r.w) r.clipped = false
-        const why = `${r.over ? ' (text overflows)' : ''}${r.out ? ' (sticks out)' : ''}${r.covered ? ' (covered by another element)' : ''}${r.cut ? ' (cut off by an overflow:hidden ancestor)' : ''}`
+        const why = `${r.over ? ' (text overflows)' : ''}${r.out ? ' (sticks out)' : ''}${r.covered ? ' (covered by another element)' : ''}${r.cut ? ` (cut off: ${r.cutAt ?? 'by an ancestor'})` : ''}`
         const main = onMain === undefined ? '' : r.clipped ? ` (main ${onMain}px)` : ` (main ${onMain}px too: not the banner)`
         if (r.kind === 'control') {
           const verdict = r.bare
@@ -901,6 +928,27 @@ async function runVerify(dir: string, report: Report, opts: VerifyOptions, deps:
       const covLines = [...coverageLines(coverage), ...shippedNotes(checkCoverage(shippedTexts(pages, shippedStrings(client)), declared, google))]
       lines.push(covLines.length ? 'character coverage:' : 'character coverage: every character shown is in a kept face', ...covLines.map((l) => `  ${l}`))
       return { pass: mentions.length === 0 && pages.length > 0 && judged.every((j) => j.ok) && coverage.missing.length === 0, lines }
+    },
+
+    async language() {
+      if (langCodes.length === 0) return { pass: true, skipped: true, lines: ['skipped: no English or German pages'] }
+      const pages = languagePages(paths, mapPages, langCodes)
+      if (pages.length === 0) {
+        return { pass: false, lines: [`detect found ${langCodes.join(', ')} pages, but none is among the built pages: ${paths.join(' ')}`] }
+      }
+      const rows = await (await getChecks()).language(branch!.url, pages)
+      const lines = [`pages (${pages.length}): ${pages.map((p) => `${p.path} (${p.lang})`).join(' ')}`]
+      // A page where none of the package's components was read proves nothing (review of #192):
+      // a layout edit that dropped them would otherwise pass here.
+      const empty = (r: LanguageResult): boolean => !r.read.banner && !r.read.links && r.read.placeholders === 0
+      for (const r of rows) {
+        const read = `banner ${r.read.banner ? 'read' : 'not shown'}, ${r.read.placeholders} placeholders, links ${r.read.links ? 'read' : 'not shown'}`
+        const verdict = r.found.length ? `SWEDISH: ${r.found.map((f) => `"${f}"`).join(', ')}` : empty(r) ? 'NOTHING READ: no banner, placeholder or privacy links on the page' : 'ok'
+        lines.push(`${r.path} (${r.lang}): ${verdict} (${read})`)
+      }
+      const missing = pages.filter((p) => !rows.some((r) => r.path === p.path))
+      lines.push(...missing.map((p) => `${p.path}: not read`))
+      return { pass: missing.length === 0 && rows.every((r) => r.found.length === 0 && !empty(r)), lines }
     },
 
     async docker() {

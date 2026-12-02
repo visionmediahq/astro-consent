@@ -99,9 +99,9 @@ The English "Read more" and privacy link go to `policy_urls.en` in `privacy.json
 to `policy_urls.de`, else to `policy_url`. A stored choice does not depend on language: a choice made on an English page holds
 on a Swedish one, and `CONSENT_VERSION` is the same for both.
 
-Sites with English pages pass `lang` themselves for now (layout to `ConsentBanner` and
-`PrivacyLinks`; English pages to `ConsentEmbed` and `ConsentWidget`); automatic wiring by the
-rollout tool follows later.
+A site passes `lang` itself (layout to `ConsentBanner` and `PrivacyLinks`; English or German pages
+to `ConsentEmbed` and `ConsentWidget`), or lets the rollout tool wire it: `wire` does on a site
+with `/en` or `/de` pages, and `run.ts lang` on a site whose banner is live (see "Rollout tool").
 
 ## Components
 
@@ -357,6 +357,7 @@ npx tsx ci/rollout/run.ts fonts  <site dir> [--dry-run]   # Google Fonts alone, 
 npx tsx ci/rollout/run.ts fonts-files <site dir> --url <css/css2 url> [--entry <css file>] [--dry-run]   # files only, see below
 npx tsx ci/rollout/run.ts update <site dir>               # the lockfile on the latest release, branch astro-consent-update
 npx tsx ci/rollout/run.ts sentry <site dir> [--dry-run]   # Sentry's bundle alone, on branch sentry-selfhost
+npx tsx ci/rollout/run.ts lang   <site dir> [--dry-run]   # the banner in the site's other languages, branch site-language
 npx tsx ci/rollout/run.ts verify <site dir>
 npx tsx ci/rollout/run.ts verify --demo <dist dir>      # a built demo, no git/npm/Docker
 npx tsx ci/rollout/run.ts pr     <site dir> --shots-dir <path> --shots-base <url> [--issue <url>]...
@@ -370,7 +371,8 @@ npx tsx ci/rollout/run.ts help
   the banner and, when the site loads Google Fonts the tool can self-host, a second one for them
   (`--no-fonts` skips it; below), then, when it loads Sentry's bundle from a CDN, one that
   self-hosts it (`--no-sentry` skips it; below);
-  `verify` runs the build and browser checks; `pr` opens the PR; `live baseline` records the live
+  `verify` runs the build and browser checks; `pr` opens the PR (rerun on the tool's own open PR,
+  it replaces the body with this run's and says so); `live baseline` records the live
   site before the merge; `merge` re-verifies if `main` moved, merges, waits for Coolify and runs
   `live post-merge`.
 - **Flows.** `verify`, `pr`, `merge` and `live` read the clone's current branch and run its flow
@@ -379,9 +381,10 @@ npx tsx ci/rollout/run.ts help
   Google Fonts commit alone, for a site whose banner is live. `astro-consent-update` (from
   `update`): the site's lockfile on the latest release, for a site whose banner is live.
   `sentry-selfhost` (from `sentry`): the Sentry bundle commit alone, for a site whose banner is
-  live. Each flow has its PR title and body (`pr-body.sv.md`, `pr-body.fonts.sv.md`,
-  `pr-body.update.sv.md`, `pr-body.sentry.sv.md`) and its verify steps. One flow at a time per
-  site: `wire`, `fonts`, `update` and `sentry` each refuse while origin has a branch of any other
+  live. `site-language` (from `lang`): the site's other languages for a site whose banner is live
+  (below). Each flow has its PR title and body (`pr-body.sv.md`, `pr-body.fonts.sv.md`,
+  `pr-body.update.sv.md`, `pr-body.sentry.sv.md`, `pr-body.lang.sv.md`) and its verify steps. One flow at a time per
+  site: `wire`, `fonts`, `update`, `sentry` and `lang` each refuse while origin has a branch of any other
   flow that main does not contain or an open PR from one, and `pr` and `merge` refuse the same
   (`others` in `FLOWS`).
 - **Updating a live site (`update`).** A site does not upgrade on its own: its `package.json`
@@ -403,6 +406,33 @@ npx tsx ci/rollout/run.ts help
   when every visitor will be asked again; `pr` refuses when that cannot be read. Do not update a
   site with an open `fonts-selfhost` PR: that PR's verify requires main's lockfile, so the update
   waits until it is merged.
+- **Languages (#156).** `detect` records `report.languages`: the codes of the site's routes under
+  another language's folder (`/en`, `/en/…`, `/de/…`; `src/pages/en.astro` counts), whether
+  `astro.config` has an `i18n` key, and per language the package speaks (`en`, `de`) its policy page,
+  ranked like `policyPage` over that folder's routes (German also by `datenschutz…`). `wire` and
+  `lang` then edit the package's tags in place (`ci/rollout/wire/lang.ts`): a tag in a page under
+  `/en/` or `/de/` gets `lang="en"` or `lang="de"`; a tag in a layout, footer or component gets
+  `lang={lang}` when the file declares `lang` (from `Astro.props` or a frontmatter `const`/`let`)
+  and pages of another language render it, the literal when only one language's pages render it, and
+  nothing when only Swedish pages do; anything else is refused with the file named (needs-human).
+  A site with Astro's `i18n` gets no tag edits (the components read `Astro.currentLocale`).
+  `privacy.json` gains `policy_urls.<lang>` (`https://<first domain><policy page>`) where the
+  language has a policy page, inserted in place; a language without one is noted and links to
+  `policy_url`. `wire` applies this to its own output, so a multilingual site gets its languages in
+  the banner PR. `lang <site dir> [--dry-run]` does it for a live site on branch `site-language`
+  from origin/main: the edits, plus the release (`npm install --package-lock-only` as `update`
+  does) when main is behind it, one commit (`feat: samtyckesbannern på sajtens språk
+  (astro-consent)`). Refused (exit 3, nothing written) without English or German pages, without the
+  package on main, while another flow is open, while main loads Sentry from a CDN, when a tag
+  cannot be wired, when there is nothing to do, or when the install changes the lockfile beyond
+  the package (rolled back). Verify step 1 on `site-language` allows only `package.json`,
+  `package-lock.json`, `src/data/privacy.json` and `.astro` files, and the package not moved down.
+  The PR body names the languages, the policy links and every embed tag with `lang` and a `title`
+  the site wrote, which verify does not read. Not followed: `.md`/`.mdx` pages' `layout:` and
+  imports through path aliases: on a site with aliased `.astro` imports every shared file with a
+  package tag is refused, since the pages that render it are unknown. A region folder (`/en-gb/`)
+  counts as its language (`en`); a page under a `[lang]`-style route parameter is a needs-human
+  reason in detect unless the site uses Astro's i18n.
 - **State** lives in `<site dir>/.rollout/`: `report.json`, and per flow `verify.json`,
   `pushed.txt`, `evidence/`, `shots/`, `pr-body.md`, `live-baseline.txt`,
   `live-baseline-hosts.json`, `apps.json` and `live-<mode>.json`. `consent-banner` uses exactly
@@ -438,7 +468,8 @@ npx tsx ci/rollout/run.ts help
   the `ALLOWLIST` in `ci/rollout/lib/lockfile.ts`. Root fields npm copies from `package.json`
   (`name`, `version`, `engines`, `license`, `bin`, `funding`) may change only to exactly the branch
   `package.json`'s value: main's lockfile was stale (another `engines`, astro-starter's `name`) and
-  npm resynced it. daisyUI 5 (`REQUIRED`) may be added to `dependencies` where main had none: the
+  npm resynced it. For the same reason the `dev`, `optional` and `devOptional` flags may change on
+  any entry whose version and resolved URL do not, and nothing else in it does (#105). daisyUI 5 (`REQUIRED`) may be added to `dependencies` where main had none: the
   banner needs it, so a site without it gets it in its own commit (a client site). daisyUI's base
   styles then reach the whole site, so add it like this, with the primary set to the site's colour:
 
@@ -459,10 +490,13 @@ npx tsx ci/rollout/run.ts help
 - A site that loads daisyUI with an `include:` list must name `button, card, toggle, badge, link`
   (and `checkbox` when it has an embed), and an `exclude:` list must leave them out. Otherwise the
   banner ships half-styled: no card padding, Neka and Acceptera alla touching, bare checkboxes for the
-  category switches (#101). `detect` makes such a site needs-human, and one with daisyUI installed but
-  no `@plugin "daisyui"` at all. `verify` step 2 looks for each part in the built CSS
-  (`ci/rollout/lib/daisyui.ts`). A site with its own `.card` (or `.badge`, …) rule needs the part
-  scoped to the banner instead, since daisyUI's would restyle the site's own cards.
+  category switches (#101). `wire` adds the missing parts to the `include:` list, or takes them out
+  of the `exclude:` list, of the site's one `@plugin "daisyui"` (`ci/rollout/wire/daisyui.ts`).
+  `detect` makes the site needs-human when wire can't: daisyUI installed but no `@plugin "daisyui"`
+  at all, more than one, or a site that uses a missing part's class itself (a `.card` rule in its
+  CSS or a component `<style>`, or `class="card"` in its markup under `src/`). Such a site needs the
+  part scoped to the banner instead, since daisyUI's would restyle the site's own cards. `verify`
+  step 2 looks for each part in the built CSS (`ci/rollout/lib/daisyui.ts`).
 - For server output, `verify` finds pages by crawling links from `/` and the sitemap. A linked path
   that answers 2xx with anything but HTML (an endpoint serving a PDF without an extension) is a
   file, not a page. A broken link is still checked. Links under `/cdn-cgi/` are skipped: Cloudflare answers
@@ -471,6 +505,11 @@ npx tsx ci/rollout/run.ts help
   go quiet. A looping background video, polling or a websocket never lets it, so the checks carry on.
 - `verify` step 5 also hit-tests every visible banner button at each width: if something else is on
   top of it (a site's fixed mobile call bar), the button is reported as covered.
+- `verify` step 5 also reports a banner or embed button (with the embed's "Visa alltid" and "Öppna
+  i") that an ancestor cuts off, and which part: every ancestor with `overflow: hidden`/`clip` or
+  `contain: paint` on its containing-block chain (an axis that scrolls is not counted), and every
+  ancestor with a `clip-path`. An `inset()` clip-path is measured; other shapes are hit-tested, so
+  only what is inside the viewport is seen.
 - `verify` step 5 also compares the computed `scrollbar-color`, `scrollbar-width`,
   `scrollbar-gutter` and `background-color` of `html`, and `body`'s background, on `/` with main. Any
   difference fails: it shows on every page, and the screenshots cannot show a scrollbar (a client site).
@@ -607,8 +646,22 @@ npx tsx ci/rollout/run.ts help
   is refused. Pool rows without `services` are re-detected, and `select` strata are
   `consent`/`notice`.
 - **Verify on the flows.** The steps keep their numbers in every flow: 1 lockfile, 2 build,
-  3 requests, 4 consent-paths, 5 clip, 6 contrast, 7 screenshots, 8 fonts, 9 docker. On
-  `fonts-selfhost`, 4 and 6 (banner only) are recorded as skipped; step 1 requires `package.json`
+  3 requests, 4 consent-paths, 5 clip, 6 contrast, 7 screenshots, 8 fonts, 9 docker, 10 language
+  (#156; after docker, so no number moved). Step 10 runs on `consent-banner`,
+  `astro-consent-update` and `site-language` when `report.languages` has `en` or `de` (else it is
+  skipped, "no English or German pages"): the first five built pages of each language and every one
+  with an embed, each in a fresh context at 1280 px, settings view opened; a page fails when the
+  visible text or an `aria-label` of the banner, an embed placeholder or the privacy links holds a
+  piece of `sv.json` (`swedishFragments`: each string cut at its `{placeholders}`, trimmed, whole
+  strings from 4 characters and cut pieces from 5, minus any the page's own language also has, such
+  as German "Statistik") or a service's Swedish name or description that the page's language does
+  not share (`swedishServiceFragments`, "Google Kalender" on an English page). The site's own text
+  in a placeholder is not checked; the PR body lists it. A page where no banner, placeholder or
+  privacy links were read fails too (NOTHING READ). Detect's languages with none of their pages
+  built fail the step. Step 5 also measures the first
+  page of each language, and step 4 already covers every embed page, those of each language
+  included. On
+  `fonts-selfhost`, 4, 6 and 10 (banner only) are recorded as skipped; step 1 requires `package.json`
   and `package-lock.json` to be exactly main's and allows only the files the fonts commit writes or
   edits (`src/styles/fonts.css`, `public/fonts/**`, the CSS entry, and the files `report.fonts`
   found the loads and CSPs in). A site without the banner on main expects no banner, skips 5,
@@ -650,7 +703,7 @@ npx tsx ci/rollout/run.ts help
   writes for the same URL and site text. With `--entry` it adds `@import "./fonts.css";` after
   `@import "tailwindcss"` in that stylesheet; nothing else is edited. An old `css?family=A:400|B`
   URL works as well as `css2`. Refusals (not a Google Fonts URL, `fonts.css` or `public/fonts/`
-  already there, a failed request, a missing licence, an entry without exactly one
+  already there, a failed request, a requested family missing from Google's answer, a missing licence, an entry without exactly one
   `@import "tailwindcss"`, an `--entry` that is absolute or contains `..`) exit 3 and write nothing.
   An IO error (read-only folder or entry, full disk) exits 1 and also leaves nothing behind: the
   font and licence files are written first, `fonts.css` and the entry last, and on any failure
@@ -674,6 +727,10 @@ npx tsx ci/rollout/run.ts help
   since planning refuses the whole plan (exit 3). What it does:
   - fetches the css2 URL once with a pinned Chrome User-Agent (`CHROME_UA` in `wire/fonts.ts`),
     so Google answers with woff2 and a unicode-range per subset; anything else is refused;
+  - refuses when a `family=` in the URL has no face in the answer (`Google returned no faces for
+    Noto Serif (ital,opsz,wght): check the axes in the URL`): Google answers 200 and silently
+    leaves out a family whose axes it cannot serve, and the site never showed that font. Fixing
+    the URL (and the site's look) or dropping the family is a decision per site;
   - keeps `latin` and `latin-ext`, plus any other subset whose unicode-range covers a character in
     the site's `src/` (literal, HTML entity, JS or CSS escape) that the same family's latin and
     latin-ext do not:

@@ -10,6 +10,8 @@ import { chromium } from '@playwright/test'
 import { checkClip } from '../../../ci/rollout/checks/clip'
 import { checkConsentPaths } from '../../../ci/rollout/checks/consent-paths'
 import { checkContrast } from '../../../ci/rollout/checks/contrast'
+import { checkLanguage, swedishFragments } from '../../../ci/rollout/checks/language'
+import { TEXTS } from '../../../src/text/index'
 import { listPages } from '../../../ci/rollout/checks/pages'
 import { checkRequests, formatRequests } from '../../../ci/rollout/checks/requests'
 import { shots } from '../../../ci/rollout/checks/shots'
@@ -94,6 +96,17 @@ try {
   fail(contrast.some((r) => r.kind === 'banner') && contrast.some((r) => r.kind === 'links'), 'contrast rows of both kinds')
   fail(contrast.every((r) => r.ok), 'contrast ≥ 4.5 and determinate')
   fail(contrast.some((r) => r.path === '/video' && r.kind === 'placeholder'), 'contrast rows over the /video poster')
+
+  // #156: the demo's English pages pass; the Swedish start page read as an English one is the negative control.
+  console.log('checkLanguage:')
+  const fragments = (lang: 'en' | 'de') => swedishFragments(TEXTS.sv, TEXTS[lang])
+  const english = await checkLanguage(browser, BASE, [{ path: '/en/', lang: 'en' }, { path: '/en/map', lang: 'en' }], fragments)
+  for (const r of english) console.log(`  ${r.path} (${r.lang}): ${r.found.length ? `SWEDISH ${r.found.join(', ')}` : 'ok'} ${JSON.stringify(r.read)}`)
+  fail(english.every((r) => r.found.length === 0 && r.read.banner && r.read.links), 'the English pages show no Swedish')
+  fail(english.some((r) => r.path === '/en/map' && r.read.placeholders > 0), '/en/map placeholder read')
+  const swedish = await checkLanguage(browser, BASE, [{ path: '/', lang: 'en' }], fragments)
+  console.log(`  / read as en: ${swedish[0]?.found.join(', ')}`)
+  fail(swedish[0]?.found.includes('Acceptera alla') === true, 'Swedish text found on a page read as English')
 
   console.log('shots:')
   const files = await shots(browser, BASE, ['/karta'], out)

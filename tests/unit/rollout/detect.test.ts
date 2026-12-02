@@ -454,6 +454,16 @@ function clean(over: Partial<Findings> = {}): Findings {
 }
 
 describe('classify', () => {
+  // Review of #192: pages from a [lang] parameter are another language the tool cannot see; without
+  // Astro's i18n the banner on them would stay Swedish, and the language step would skip them.
+  test('a [lang] route without Astro i18n is needs-human; with it, or with no such route, no reason', () => {
+    const reason = 'language from a route parameter (/[lang]): the pages it renders cannot be told apart, so the banner would stay Swedish on them (needs a human)'
+    expect(classify(clean({ dynamicLangRoutes: ['/[lang]'] })).reasons).toEqual([reason])
+    const i18n = { codes: [], astroI18n: true, policyPages: {} }
+    expect(classify(clean({ dynamicLangRoutes: ['/[lang]'], languages: i18n })).reasons).toEqual([])
+    expect(classify(clean()).reasons).toEqual([])
+  })
+
   test('a clean site with no iframes is notice', () => {
     expect(classify(clean())).toEqual({ classification: 'notice', reasons: [] })
   })
@@ -537,7 +547,7 @@ describe('classify', () => {
     [
       'daisyui include list without card, and the site has its own .card',
       { css: { ...CSS, daisyui: { plugin: true, missing: ['card', 'checkbox'], prefix: '', ownClasses: ['card'] } } },
-      'daisyui include/exclude leaves out card, which the banner uses: add them to the @plugin "daisyui" list (the site styles .card itself, which daisyUI would restyle: scope it to the banner instead)',
+      'daisyui include/exclude leaves out card, which the banner uses: add them to the @plugin "daisyui" list (the site uses .card itself, which daisyUI would restyle: scope it to the banner instead)',
     ],
     [
       'daisyui prefix',
@@ -608,8 +618,36 @@ describe('classify', () => {
     expect(classify(clean({ css, iframes: [frame({})] }))).toEqual({
       classification: 'needs-human',
       reasons: [
-        'daisyui include/exclude leaves out checkbox, which the banner uses: add them to the @plugin "daisyui" list (the site styles .checkbox itself, which daisyUI would restyle: scope it to the banner instead)',
+        'daisyui include/exclude leaves out checkbox, which the banner uses: add them to the @plugin "daisyui" list (the site uses .checkbox itself, which daisyUI would restyle: scope it to the banner instead)',
       ],
+    })
+  })
+
+  // #101: wire adds the parts to a single @plugin "daisyui" list, so only what it cannot do is a reason.
+  describe('daisyui include/exclude that wire can fix (#101)', () => {
+    const daisy = (over: Partial<NonNullable<Findings['css']['daisyui']>>) => ({
+      css: { ...CSS, daisyui: { plugin: true, blocks: 1, missing: ['card' as const, 'toggle' as const, 'badge' as const], prefix: '', ownClasses: [], ...over } },
+    })
+
+    test('one block, no class of its own: no reason, wire adds the parts', () => {
+      expect(classify(clean(daisy({})))).toEqual({ classification: 'notice', reasons: [] })
+    })
+
+    test('the site uses a missing part\'s class itself: a reason naming it', () => {
+      expect(classify(clean(daisy({ ownClasses: ['card'] }))).reasons).toEqual([
+        'daisyui include/exclude leaves out card, toggle, badge, which the banner uses: add them to the @plugin "daisyui" list (the site uses .card itself, which daisyUI would restyle: scope it to the banner instead)',
+      ])
+    })
+
+    test('several @plugin "daisyui" blocks: a reason, wire edits only one', () => {
+      expect(classify(clean(daisy({ blocks: 2 }))).reasons).toEqual([
+        'daisyui include/exclude leaves out card, toggle, badge, which the banner uses: add them to the @plugin "daisyui" list (2 @plugin "daisyui" blocks: wire edits only one)',
+      ])
+    })
+
+    test('a report written before blocks were counted keeps the reason', () => {
+      const { blocks: _, ...old } = daisy({}).css.daisyui
+      expect(classify(clean({ css: { ...CSS, daisyui: old } })).classification).toBe('needs-human')
     })
   })
 
@@ -747,6 +785,33 @@ describe('detect', () => {
     const r = detect(pilot(site), site, [`${site}.se`])
     expect(r.classification).toBe(classification)
     expect(r).toMatchSnapshot()
+  })
+})
+
+// #156: the languages a site publishes, Astro's i18n and the policy page of each language.
+describe('detect: languages (#156)', () => {
+  test('a site with en/ and de pages and an i18n config carries all three fields', () => {
+    const r = detect(
+      withFiles(pilot('site-1245311266'), {
+        'src/pages/en/index.astro': '<main />\n',
+        'src/pages/en/privacy-policy.astro': '<main />\n',
+        'src/pages/de/kontakt.astro': '<main />\n',
+        'astro.config.mjs': "import { defineConfig } from 'astro/config'\nexport default defineConfig({ i18n: { defaultLocale: 'sv', locales: ['sv', 'en', 'de'] } })\n",
+      }),
+      'x',
+      ['x.se'],
+    )
+    expect(r.languages).toEqual({ codes: ['de', 'en'], astroI18n: true, policyPages: { en: '/en/privacy-policy' } })
+    expect(r.policyPage).toBe('/gdpr')
+  })
+
+  test('a Swedish-only site: no codes', () => {
+    expect(detect(pilot('site-1245311266'), 'x', ['x.se']).languages).toEqual({ codes: [], astroI18n: false, policyPages: {} })
+  })
+
+  test('a report stored before languages loads with none', () => {
+    const { languages: _l, ...old } = detect(inline({}), 'x', ['x.se'])
+    expect(normaliseReport(old).languages).toEqual({ codes: [], astroI18n: false, policyPages: {} })
   })
 })
 

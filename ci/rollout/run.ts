@@ -7,6 +7,7 @@
 //   tsx ci/rollout/run.ts fonts-files <site dir> --url <css2 url> [--entry <css>] [--dry-run]   files only, no git
 //   tsx ci/rollout/run.ts update <site dir>              the lockfile on the latest release, branch astro-consent-update
 //   tsx ci/rollout/run.ts sentry <site dir> [--dry-run]       Sentry's bundle alone, branch sentry-selfhost
+//   tsx ci/rollout/run.ts lang   <site dir> [--dry-run]       the banner in the site's other languages, branch site-language
 //   tsx ci/rollout/run.ts verify <site dir>
 //   tsx ci/rollout/run.ts verify --demo <dist dir>   CI/self-test: a built demo, no git/npm/Docker
 //   tsx ci/rollout/run.ts pr     <site dir> --shots-dir <path> --shots-base <url> [--issue <url>]...
@@ -29,17 +30,20 @@ import { PortsBusy } from './lib/ports'
 import { toolLine, type ToolVersion, toolVersion } from './lib/tool-version'
 import { FLOWS, type FlowBranch, isFlowBranch, openPrsFrom, statePath } from './flows'
 import { diffLock, diffPackageJson } from './lib/lockfile'
-import { classificationLine, normaliseReport } from './lib/report'
+import { classificationLine, languagesOfReport, normaliseReport } from './lib/report'
+import { SITE_LANGS, siteLangsOf } from './detect/structure'
 import type { Edit, Report } from './types'
 import { formatLive, live } from './live'
 import { merge } from './merge'
 import { openPr, originRepo } from './pr'
-import { PKG, verify, verifyOutput } from './verify'
 import { main as mainFontsFiles } from './fonts-files'
 import { commitFonts, FONTS_BRANCH, type FontFetch, type FontsFile, fontsFiles, fontsTargetsTaken, planFonts } from './wire/fonts'
 import { commitSentry, planSentry, SENTRY_BRANCH, type SentryFile, sentryFiles } from './wire/sentry'
-import { applyWire, BRANCH, changedPaths, commitAllowed, keepOrphans, planFiles, planWire, refusalLines, startBranch } from './wire/index'
+import { applyWire, BRANCH, changedPaths, commitAllowed, keepOrphans, planFiles, planWire, refusalLines, startBranch, writeFiles } from './wire/index'
+import { applyEdits } from './wire/engine'
 import { compareVersions, consentVersionAt, installedOf, npmUpdate, reaskLine, RELEASE, UPDATE_BRANCH, updateCommitMessage, updateSpec } from './wire/update'
+import { LANG_BRANCH, LANG_COMMIT_MESSAGE, overlaySite, planLang, withLang } from './wire/lang'
+import { hasPackage, PKG, verify, verifyOutput } from './verify'
 
 const DETECT_USAGE = 'usage: tsx ci/rollout/run.ts detect <site dir> --domain <domain> [--domain <domain>]'
 const WIRE_USAGE = 'usage: tsx ci/rollout/run.ts wire <site dir> [--dry-run] [--no-fonts] [--no-sentry]'
@@ -47,6 +51,7 @@ const FONTS_USAGE = 'usage: tsx ci/rollout/run.ts fonts <site dir> [--dry-run]'
 const FONTS_FILES_USAGE = 'usage: tsx ci/rollout/run.ts fonts-files <site dir> --url <css2 url> [--entry <css file>] [--dry-run]'
 const UPDATE_USAGE = 'usage: tsx ci/rollout/run.ts update <site dir>'
 const SENTRY_USAGE = 'usage: tsx ci/rollout/run.ts sentry <site dir> [--dry-run]'
+const LANG_USAGE = 'usage: tsx ci/rollout/run.ts lang <site dir> [--dry-run]'
 const VERIFY_USAGE = 'usage: tsx ci/rollout/run.ts verify <site dir> | verify --demo <dist dir>'
 const PR_USAGE =
   'usage: tsx ci/rollout/run.ts pr <site dir> --shots-dir <path in site-factory> --shots-base <github url of that folder> [--issue <url>]... [--domain <d>]'
@@ -59,6 +64,7 @@ export const USAGE = [
   FONTS_FILES_USAGE,
   UPDATE_USAGE,
   SENTRY_USAGE,
+  LANG_USAGE,
   VERIFY_USAGE,
   PR_USAGE,
   LIVE_USAGE,
@@ -71,7 +77,7 @@ export const USAGE = [
   '  0  ok (live baseline: also the expected RED)',
   '  1  error, a failed verify step, or a live/merge STOP',
   '  2  usage: bad command or arguments',
-  '  3  wire, fonts, fonts-files, update, sentry: the plan was refused (dry run or not); nothing was written',
+  '  3  wire, fonts, fonts-files, update, sentry, lang: the plan was refused (dry run or not); nothing was written',
   '  4  verify: its ports are taken (another verify, or a server a killed run left) or Docker is not running; nothing was run, rerun later',
 ].join('\n')
 /** Exit code of a refused wire plan (Ruling 32). */
@@ -140,6 +146,11 @@ export function summary(report: Report): string {
     `  astro ${report.astro.major} ${report.astro.output}, config ${report.config.path}`,
     `  iframes ${report.iframes.length}, footers ${report.footers.length}, policy page ${report.policyPage ?? 'none'}`,
   ]
+  const langs = languagesOfReport(report)
+  if (langs.codes.length) {
+    const own = siteLangsOf(langs.codes).map((l) => `${l} ${langs.policyPages[l] ?? 'none'}`)
+    lines.push(`  languages: ${langs.codes.join(', ')}${langs.astroI18n ? ' (Astro i18n)' : ''}${own.length ? `; policy page ${own.join(', ')}` : ''}`)
+  }
   if (report.trackers.length) lines.push(`  trackers: ${report.trackers.join(', ')}`)
   if (report.banners.length) lines.push(`  banners: ${report.banners.join(', ')}`)
   for (const reason of report.reasons) lines.push(`  - ${reason}`)
@@ -250,7 +261,7 @@ export async function runWire(dir: string, opts: WireRunOptions): Promise<{ code
   const root = resolve(dir)
   const report = readReport(root)
   const site = diskSite(root)
-  const plan = planWire(site, report)
+  let plan = planWire(site, report)
   const lines = [summary(report)]
   const nothing = `nothing ${opts.dryRun ? 'would be' : 'was'} written`
   if (!plan.ok) {
@@ -265,6 +276,15 @@ export async function runWire(dir: string, opts: WireRunOptions): Promise<{ code
     }
   }
   const read = (path: string) => site.read(path)
+  // #156: on a multilingual site the new tags get the page's language, and privacy.json the
+  // policy pages per language. A site where that cannot be told is a human's (exit 3).
+  const lang = planLang(overlaySite(site, new Map(planFiles(read, plan).map((f) => [f.path, f.after]))), report)
+  if (!lang.ok) {
+    lines.push(`wire: languages refused, ${nothing}`, ...lang.reasons.map((l) => `  ${l}`))
+    return { code: EXIT_REFUSED, output: `${lines.join('\n')}\n` }
+  }
+  plan = withLang(read, plan, lang.edits)
+  lines.push(...lang.notes.map((n) => `languages: ${n}`))
   const files = planFiles(read, plan)
   let fonts: FontsFile[] | null = null
   let fontNotes: string[] = []
@@ -347,7 +367,8 @@ async function flowConflicts(root: string, branch: FlowBranch, stage: string, op
     throw unknown(`git ls-remote --heads origin refs/heads/${branch}`, e)
   }
   const sha = listed.split('\n').map((l) => l.trim().split(/\s+/)).find(([, ref]) => ref === `refs/heads/${branch}`)?.[0]
-  const what = branch === BRANCH ? 'the banner' : branch === FONTS_BRANCH ? 'the fonts' : branch === SENTRY_BRANCH ? 'the Sentry bundle' : 'the update'
+  const what =
+    branch === BRANCH ? 'the banner' : branch === FONTS_BRANCH ? 'the fonts' : branch === SENTRY_BRANCH ? 'the Sentry bundle' : branch === LANG_BRANCH ? 'the languages' : 'the update'
   if (sha) {
     // Both tips as GitHub has them now: main may have moved since the clone's last fetch.
     try {
@@ -522,17 +543,7 @@ export async function runUpdate(dir: string, opts: UpdateRunOptions = {}): Promi
   }
   if (compareVersions(from.version, release) >= 0) return refused([`origin/main already has astro-consent ${from.version} (the release is ${release}): nothing to update`])
 
-  const back = git('branch', '--show-current').trim()
-  const head = git('rev-parse', 'HEAD').trim()
-  startBranch(root, UPDATE_BRANCH)
-  /** Back to where the checkout was: the branch's changes dropped, the branch deleted. */
-  const rollBack = (): string => {
-    git('reset', '-q', '--hard')
-    for (const p of changedPaths(root)) rmSync(join(root, p), { recursive: true, force: true })
-    git('switch', '-q', ...(back ? [back] : ['--detach', head]))
-    git('branch', '-q', '-D', UPDATE_BRANCH)
-    return `rolled back: ${UPDATE_BRANCH} deleted, the checkout is on ${back || head.slice(0, 7)} again`
-  }
+  const rollBack = branchWithRollback(root, UPDATE_BRANCH)
   const spec = updateSpec(release)
   try {
     ;(opts.install ?? npmUpdate)(root, spec)
@@ -566,6 +577,134 @@ export async function runUpdate(dir: string, opts: UpdateRunOptions = {}): Promi
       how = rollBack()
     } catch (again) {
       how = `the rollback failed too (${(again as Error).message}): git reset --hard && git clean -fd && git switch main && git branch -D ${UPDATE_BRANCH}, or re-clone`
+    }
+    throw new Error(`${(e as Error).message}\n${how}`)
+  }
+}
+
+/**
+ * Switches the checkout to a new `branch` from origin/main (startBranch's checks) and returns how to
+ * get back: the branch's changes dropped, the branch deleted, the checkout where it was.
+ */
+function branchWithRollback(root: string, branch: string): () => string {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const back = git('branch', '--show-current').trim()
+  const head = git('rev-parse', 'HEAD').trim()
+  startBranch(root, branch)
+  return () => {
+    git('reset', '-q', '--hard')
+    for (const p of changedPaths(root)) rmSync(join(root, p), { recursive: true, force: true })
+    git('switch', '-q', ...(back ? [back] : ['--detach', head]))
+    git('branch', '-q', '-D', branch)
+    return `rolled back: ${branch} deleted, the checkout is on ${back || head.slice(0, 7)} again`
+  }
+}
+
+export function parseLangArgs(args: string[]): { dir: string; dryRun: boolean } {
+  let dir: string | null = null
+  let dryRun = false
+  for (const arg of args) {
+    if (arg === '--dry-run') dryRun = true
+    else if (arg.startsWith('-')) throw new Error(`unknown option ${arg}\n${LANG_USAGE}`)
+    else if (dir === null) dir = arg
+    else throw new Error(`one site dir only\n${LANG_USAGE}`)
+  }
+  if (dir === null) throw new Error(LANG_USAGE)
+  return { dir, dryRun }
+}
+
+export interface LangRunOptions {
+  dryRun: boolean
+  /** npm install of the spec into the lockfile; npmUpdate unless a test injects its own. */
+  install?: (dir: string, spec: string) => void
+  openPrs?: OpenPrs
+  /** The release to install when main is behind; this checkout's package.json version unless a test says. */
+  release?: string
+}
+
+/** "English or German (/en, /de)": the languages the banner speaks besides Swedish. */
+const SITE_LANG_NAMES: Record<string, string> = { en: 'English', de: 'German' }
+const otherLanguages = (): string => `${SITE_LANGS.map((l) => SITE_LANG_NAMES[l] ?? l).join(' or ')} (${SITE_LANGS.map((l) => `/${l}`).join(', ')})`
+
+/**
+ * lang <site dir> (#156): the banner, placeholders and links of a site whose banner is live, in its
+ * other languages: `lang` on the tags it already renders and policy_urls in privacy.json (planLang),
+ * plus the latest release when main is behind it (installed as `update` does), on a new branch
+ * site-language from origin/main, one commit. Refused (exit 3, nothing written) for a site without
+ * English or German pages, without the package on main, while another flow has an open PR or an
+ * unmerged branch, while main loads Sentry from a CDN, when planLang refuses, when there is nothing
+ * to do, or when the install changed the lockfile beyond the package (rolled back). A dry run
+ * prints the plan and the diff.
+ */
+export async function runLang(dir: string, opts: LangRunOptions): Promise<{ code: number; output: string }> {
+  const root = resolve(dir)
+  const report = readReport(root)
+  const site = diskSite(root)
+  const release = opts.release ?? RELEASE
+  const lines = [summary(report)]
+  const nothing = `nothing ${opts.dryRun ? 'would be' : 'was'} written`
+  const refused = (reasons: string[]) => {
+    lines.push(`lang: refused, ${nothing}`, ...reasons.map((l) => `  ${l}`))
+    return { code: EXIT_REFUSED, output: `${lines.join('\n')}\n` }
+  }
+  const langs = siteLangsOf(languagesOfReport(report).codes)
+  if (langs.length === 0) return refused([`no pages in ${otherLanguages()}: the banner stays Swedish everywhere, nothing to wire`])
+  const pkg = site.exists('package.json') ? site.read('package.json') : ''
+  if (!hasPackage(pkg)) return refused([`${PKG} is not installed: the banner is not live (run.ts wire wires the languages with the banner)`])
+  const plan = planLang(site, report)
+  if (!plan.ok) return refused(plan.reasons)
+  const from = site.exists('package-lock.json') ? installedOf(site.read('package-lock.json')) : null
+  if (!from) return refused([`${PKG} is missing from package-lock.json`])
+  const install = compareVersions(from.version, release) < 0
+  if (plan.edits.length === 0 && !install) return refused([`nothing to do: every tag has its language and astro-consent is on ${from.version}`])
+
+  const read = (path: string) => site.read(path)
+  const files = [...new Set(plan.edits.map((e) => e.file))].map((path) => ({ path, before: read(path), after: applyEdits(read(path), plan.edits.filter((e) => e.file === path)) }))
+  lines.push(
+    `lang: ${langs.join(', ')}`,
+    ...plan.notes.map((n) => `  ${n}`),
+    install ? `install: ${PKG} ${from.version} → ^${release}` : `install: none (${PKG} ${from.version} on main)`,
+    ...files.map((f) => `  edit ${f.path}`),
+  )
+  if (opts.dryRun) return { code: 0, output: `${lines.join('\n')}\n\n${diffOf(files)}` }
+
+  const conflicts = await othersConflicts(root, LANG_BRANCH, 'lang', opts.openPrs ?? openPrsOn)
+  if (conflicts.length) return refused(conflicts)
+  const sentry = sentryStillOnCdn(root)
+  if (sentry.length) return refused(sentry)
+
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 })
+  const mainPkg = git('show', 'origin/main:package.json')
+  const mainLock = git('show', 'origin/main:package-lock.json')
+  const rollBack = branchWithRollback(root, LANG_BRANCH)
+  try {
+    for (const f of files) if (readFileSync(join(root, f.path), 'utf8') !== f.before) throw new Error(`${f.path} changed since it was planned: run detect and lang again`)
+    writeFiles(root, files.map((f) => ({ path: f.path, data: f.after })))
+    if (install) {
+      const spec = updateSpec(release)
+      ;(opts.install ?? npmUpdate)(root, spec)
+      lines.push(...keepOrphans(root))
+      const branchPkg = readFileSync(join(root, 'package.json'), 'utf8')
+      const branchLock = readFileSync(join(root, 'package-lock.json'), 'utf8')
+      const { allowed, unknown } = diffLock(mainLock, branchLock, PKG, JSON.parse(branchPkg) as Record<string, unknown>)
+      const to = installedOf(branchLock)
+      const found = [
+        ...unknown.map((l) => `UNKNOWN ${l}`),
+        ...diffPackageJson(mainPkg, branchPkg, PKG).map((l) => `UNKNOWN package.json ${l}`),
+        ...(to && compareVersions(to.version, from.version) > 0 ? [] : [`the install left astro-consent at ${to?.version ?? '(none)'} (main ${from.version}): not an update`]),
+      ]
+      if (found.length) return refused([...found, ...allowed.map((l) => `allowed ${l}`), rollBack()])
+      lines.push(`  ${PKG} ${from.version} → ${to!.version} (${spec})`, ...allowed.map((l) => `  allowed ${l}`))
+    }
+    commitAllowed(root, new Set([...files.map((f) => f.path), 'package.json', 'package-lock.json']), LANG_COMMIT_MESSAGE)
+    lines.push(`committed on ${LANG_BRANCH}`)
+    return { code: 0, output: `${lines.join('\n')}\n` }
+  } catch (e) {
+    let how: string
+    try {
+      how = rollBack()
+    } catch (again) {
+      how = `the rollback failed too (${(again as Error).message}): git reset --hard && git clean -fd && git switch main && git branch -D ${LANG_BRANCH}, or re-clone`
     }
     throw new Error(`${(e as Error).message}\n${how}`)
   }
@@ -659,6 +798,8 @@ async function mainPr(rest: string[]): Promise<number> {
       ...(args.domain ? { domain: args.domain } : {}),
     })
     console.log(r.url)
+    // #143: a rerun on the tool's own open PR replaces its body.
+    if (r.updated) console.log("already open: replaced the PR's body with this run's (screenshots, files, step results)")
     for (const f of r.files) console.log(`copy ${f.from} -> ${f.to}`)
     return 0
   } catch (e) {
@@ -780,6 +921,24 @@ async function mainSentry(rest: string[]): Promise<number> {
   }
 }
 
+async function mainLang(rest: string[]): Promise<number> {
+  let args: ReturnType<typeof parseLangArgs>
+  try {
+    args = parseLangArgs(rest)
+  } catch (e) {
+    console.error((e as Error).message)
+    return 2
+  }
+  try {
+    const { code, output } = await runLang(args.dir, { dryRun: args.dryRun })
+    process.stdout.write(output)
+    return code
+  } catch (e) {
+    console.error((e as Error).message)
+    return 1
+  }
+}
+
 async function mainUpdate(rest: string[]): Promise<number> {
   let args: ReturnType<typeof parseUpdateArgs>
   try {
@@ -809,6 +968,7 @@ export async function main(argv: string[]): Promise<number> {
   if (command === 'fonts-files') return mainFontsFiles(rest)
   if (command === 'update') return mainUpdate(rest)
   if (command === 'sentry') return mainSentry(rest)
+  if (command === 'lang') return mainLang(rest)
   if (command === 'verify') return mainVerify(rest)
   if (command === 'pr') return mainPr(rest)
   if (command === 'live') return mainLive(rest)

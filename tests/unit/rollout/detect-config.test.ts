@@ -38,6 +38,7 @@ describe('detectConfig', () => {
       hasTailwindVite: true,
       isDefineConfigObject: true,
       output: 'server',
+      i18n: false,
     })
     expect(detectAstroMajor(site)).toBe(7)
   })
@@ -83,6 +84,22 @@ describe('detectConfig', () => {
     expect(detectConfig(ident).isDefineConfigObject).toBe(false)
   })
 
+  // #156: a site with Astro's i18n gets its language from Astro.currentLocale, so wire passes no lang.
+  test('i18n: the config object has an i18n key', () => {
+    const withI18n = inline({
+      'astro.config.mjs':
+        "import { defineConfig } from 'astro/config'\nexport default defineConfig({ i18n: { defaultLocale: 'sv', locales: ['sv', 'en'], routing: { prefixDefaultLocale: false } } })\n",
+    })
+    expect(detectConfig(withI18n).i18n).toBe(true)
+    const imported = inline({ 'astro.config.ts': "import { defineConfig } from 'astro/config'\nimport { i18n } from './src/i18n'\nexport default defineConfig({ i18n })\n" })
+    expect(detectConfig(imported).i18n).toBe(true)
+    const plain = inline({ 'astro.config.mjs': "export default { output: 'server', i18n: { defaultLocale: 'sv', locales: ['sv', 'en'] } }\n" })
+    expect(detectConfig(plain).i18n).toBe(true)
+    // A comment or a string naming it is not the key.
+    const none = inline({ 'astro.config.mjs': "import { defineConfig } from 'astro/config'\n// i18n: later\nexport default defineConfig({ site: 'https://x.se/i18n' })\n" })
+    expect(detectConfig(none).i18n).toBe(false)
+  })
+
   test('no config file at all does not throw', () => {
     expect(detectConfig(inline({ 'package.json': '{}' })).path).toBe('')
   })
@@ -124,13 +141,22 @@ describe('detectCss', () => {
   // #101: the daisyUI parts the banner uses, from the @plugin block in the entry or another src CSS file.
   test('daisyui: the plugin block is read from the entry and src CSS', () => {
     const bare = inline({ 'src/styles/global.css': '@import "tailwindcss";\n@plugin "daisyui";\n' })
-    expect(detectCss(bare).daisyui).toEqual({ plugin: true, missing: [], prefix: '', ownClasses: [] })
+    expect(detectCss(bare).daisyui).toEqual({ plugin: true, blocks: 1, missing: [], prefix: '', ownClasses: [] })
     const split = inline({
       'src/styles/global.css': '@import "tailwindcss";\n@import "./daisy.css";\n',
       'src/styles/daisy.css': '@plugin "daisyui" {\n  include: button;\n}\n.card { padding: 2rem; }\n',
     })
     expect(detectCss(split).daisyui).toMatchObject({ plugin: true, missing: ['card', 'toggle', 'badge', 'link', 'checkbox'], ownClasses: ['card'] })
     expect(detectCss(inline({ 'src/styles/global.css': '@import "tailwindcss";\n' })).daisyui!.plugin).toBe(false)
+  })
+
+  test('daisyui: a missing part used as a class in src markup is the site\'s own (#101, wire refuses it)', () => {
+    const site = inline({
+      'src/styles/global.css': '@import "tailwindcss";\n@plugin "daisyui" { include: button; }\n',
+      'src/components/Price.astro': '<div class="card p-4"><span class="badge-row">x</span></div>\n',
+      'node_modules/x/Card.astro': '<div class="toggle"></div>\n',
+    })
+    expect(detectCss(site).daisyui).toMatchObject({ blocks: 1, ownClasses: ['card'] })
   })
 
   test('primary inside a daisyui theme block', () => {

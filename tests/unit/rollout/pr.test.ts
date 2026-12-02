@@ -77,6 +77,19 @@ describe('renderBody', () => {
     expect(body).not.toContain('{{#maps}}')
   })
 
+  test('#143: "Visa alltid" is ticked before "Visa" is clicked (the checkbox goes with the placeholder); the one-off Visa comes first', () => {
+    const body = render({ services: ['google-maps', 'elfsight'] })
+    for (const name of ['Google Maps', 'Elfsight']) {
+      const step = body.split('\n').find((l) => l.includes(`Visa ${name}"`))!
+      expect(step).toContain(`Kryssa "Visa alltid innehåll från ${name}" och klicka "Visa ${name}"`)
+      // The one-off Visa, then a reload (it stores nothing), then the checkbox on a fresh placeholder.
+      expect(step.indexOf(`Klicka "Visa ${name}"`)).toBeLessThan(step.indexOf('Ladda om sidan'))
+      expect(step.indexOf('Ladda om sidan')).toBeLessThan(step.indexOf('Kryssa'))
+    }
+    // Nothing tells the tester to tick the checkbox once the content has replaced it.
+    expect(body).not.toMatch(/innehållet laddas\. Kryssa/)
+  })
+
   test('issues are listed as links, none gives "Inga"', () => {
     const body = render({}, ['https://github.com/visionmediahq/kund/issues/3', 'https://github.com/visionmediahq/kund/issues/4'])
     expect(body).toContain('- https://github.com/visionmediahq/kund/issues/3\n- https://github.com/visionmediahq/kund/issues/4')
@@ -196,11 +209,29 @@ describe('openPr', () => {
     expect(r.files.every((x) => x.from.startsWith(join(dir, '.rollout/shots')))).toBe(true)
   })
 
-  test('an open PR from consent-banner is returned instead of a new one', async () => {
+  test('an open PR from consent-banner is returned instead of a new one, its body replaced with the new one (#143)', async () => {
+    const dir = siteDir()
     const f = fake({ 'gh pr list -R visionmediahq/kund --head consent-banner': { code: 0, out: JSON.stringify([{ url: 'https://github.com/visionmediahq/kund/pull/5', title: TITLE }]) } })
-    const r = await openPr(siteDir(), opts(f))
+    const r = await openPr(dir, opts(f))
     expect(r.url).toBe('https://github.com/visionmediahq/kund/pull/5')
+    expect(r.updated).toBe(true)
     expect(f.calls.some((c) => c.startsWith('gh pr create'))).toBe(false)
+    const bodyFile = join(dir, '.rollout/pr-body.md')
+    expect(f.calls).toContain(`gh pr edit https://github.com/visionmediahq/kund/pull/5 -R visionmediahq/kund --body-file ${bodyFile}`)
+    // The same body a new PR would get: this run's screenshots, files and step results.
+    expect(readFileSync(bodyFile, 'utf8')).toBe(readFileSync(BANNER_GOLDEN, 'utf8'))
+  })
+
+  test('a new PR is not reported as updated (#143)', async () => {
+    expect((await openPr(siteDir(), opts(fake()))).updated).toBe(false)
+  })
+
+  test('a failed gh pr edit fails the run (#143)', async () => {
+    const f = fake({
+      'gh pr list -R visionmediahq/kund --head consent-banner': { code: 0, out: JSON.stringify([{ url: 'https://github.com/visionmediahq/kund/pull/5', title: TITLE }]) },
+      'gh pr edit': { code: 1, out: 'HTTP 403' },
+    })
+    await expect(openPr(siteDir(), opts(f))).rejects.toThrow(/gh pr edit failed, the body of https:\/\/github\.com\/visionmediahq\/kund\/pull\/5 is unchanged:\nHTTP 403/)
   })
 
   test('an open PR with the title the tool used before #51 is still ours: returned, nothing created', async () => {
@@ -209,7 +240,9 @@ describe('openPr', () => {
     })
     const r = await openPr(siteDir(), opts(f))
     expect(r.url).toBe('https://github.com/visionmediahq/kund/pull/5')
+    expect(r.updated).toBe(true)
     expect(f.calls.some((c) => c.startsWith('gh pr create'))).toBe(false)
+    expect(f.calls.some((c) => c.startsWith('gh pr edit https://github.com/visionmediahq/kund/pull/5 '))).toBe(true)
   })
 
   test('up to date but verify.json is for another commit: verify runs again', async () => {
@@ -452,8 +485,10 @@ describe('openPr on fonts-selfhost', () => {
   test("an open fonts-selfhost PR with the flow's title is returned; another title is refused", async () => {
     const own = fontsFake({ 'gh pr list -R visionmediahq/kund --head fonts-selfhost': { code: 0, out: JSON.stringify([{ url: 'https://github.com/visionmediahq/kund/pull/11', title: 'Google Fonts från sajten själv' }]) } })
     expect((await openPr(fontsDir(), opts(own))).url).toBe('https://github.com/visionmediahq/kund/pull/11')
+    expect(own.calls.find((c) => c.startsWith('gh pr edit'))).toMatch(/^gh pr edit https:\/\/github\.com\/visionmediahq\/kund\/pull\/11 -R visionmediahq\/kund --body-file .*\/\.rollout\/pr-body-fonts-selfhost\.md$/)
     const other = fontsFake({ 'gh pr list -R visionmediahq/kund --head fonts-selfhost': { code: 0, out: JSON.stringify([{ url: 'https://github.com/visionmediahq/kund/pull/12', title: 'fonts' }]) } })
     await expect(openPr(fontsDir(), opts(other))).rejects.toThrow(/pull\/12 "fonts" \(expected "Google Fonts från sajten själv"\)/)
+    expect(other.calls.some((c) => c.startsWith('gh pr edit'))).toBe(false)
   })
 
   test("the banner's verify.json is never read for fonts-selfhost: without its own, verify runs", async () => {
@@ -690,5 +725,71 @@ describe('openPr on astro-consent-update', () => {
       const f = updateFake('1.1.2', { [`gh pr list -R visionmediahq/kund --head ${other}`]: { code: 0, out: JSON.stringify([{ url: 'https://github.com/visionmediahq/kund/pull/5', title: 'x' }]) } })
       await expect(openPr(updateDir(), updateOpts(f))).rejects.toThrow(`an open ${other} PR (https://github.com/visionmediahq/kund/pull/5) would conflict with astro-consent-update`)
     }
+  })
+})
+
+// #156: the site-language flow's body.
+const LANG_GOLDEN = join(import.meta.dirname, 'fixtures/pr-body/site-language.md.txt')
+
+/** A clone on site-language with English and German pages, an English map page, its verify file and shots. */
+function langDir(): string {
+  const dir = siteDir()
+  writeFileSync(
+    join(dir, '.rollout/report.json'),
+    JSON.stringify(report({ classification: 'consent', languages: { codes: ['de', 'en'], astroI18n: false, policyPages: { en: '/en/privacy' } } })),
+  )
+  writeFileSync(join(dir, '.rollout/verify-site-language.json'), JSON.stringify(PASS))
+  mkdirSync(join(dir, '.rollout/shots-site-language'))
+  writeFileSync(join(dir, '.rollout/shots-site-language/en-360-open.png'), 'png')
+  mkdirSync(join(dir, 'src/pages/en'), { recursive: true })
+  writeFileSync(
+    join(dir, 'src/pages/en/contact.astro'),
+    "---\nimport ConsentEmbed from '@visionmediahq/astro-consent/components/ConsentEmbed.astro'\n---\n<main>\n  <ConsentEmbed service=\"google-maps\" src=\"https://www.google.com/maps/embed?pb=1\" title=\"Karta till kontoret\" lang=\"en\" />\n</main>\n",
+  )
+  return dir
+}
+const PRIVACY_LANG = '{\n  "services": ["google-maps"],\n  "policy_url": "https://kund.se/integritetspolicy",\n  "policy_urls": { "en": "https://kund.se/en/privacy" }\n}\n'
+const langFake = (mainLock = lockAt('1.1.2', OLD), more: Record<string, Answer> = {}) =>
+  fake({
+    'git rev-parse --abbrev-ref HEAD': { code: 0, out: 'site-language\n' },
+    'git diff --name-only origin/main...HEAD': { code: 0, out: 'package-lock.json\npackage.json\nsrc/data/privacy.json\nsrc/layouts/Layout.astro\nsrc/pages/en/contact.astro\n' },
+    'git show origin/main:package-lock.json': { code: 0, out: mainLock },
+    'git show HEAD:package-lock.json': { code: 0, out: lockAt('1.1.4', NEW) },
+    'git show HEAD:src/data/privacy.json': { code: 0, out: PRIVACY_LANG },
+    ...more,
+  })
+
+describe('openPr on site-language (#156)', () => {
+  test('its title and branch, every other flow checked; the body names the languages, the policy link, the site texts and the update', async () => {
+    const dir = langDir()
+    const f = langFake()
+    const r = await openPr(dir, opts(f, { consentVersionAt: (sha: string) => ({ [OLD]: 2, [NEW]: 2 })[sha] ?? null }))
+    expect(r.files.map((x) => x.to)).toEqual(['docs/rollout/2026-10-06-astro-consent/kund/en-360-open.png'])
+    const create = f.calls.find((c) => c.startsWith('gh pr create'))!
+    expect(create).toContain('-H site-language')
+    expect(create).toContain(`-t ${FLOWS['site-language'].title}`)
+    for (const other of ['consent-banner', 'fonts-selfhost', 'astro-consent-update', 'sentry-selfhost']) {
+      expect(f.calls).toContain(`gh pr list -R visionmediahq/kund --head ${other} --state open --json url,title`)
+    }
+    const body = readFileSync(join(dir, '.rollout/pr-body-site-language.md'), 'utf8')
+    if (process.env['UPDATE_GOLDEN']) writeFileSync(LANG_GOLDEN, body)
+    expect(body).toBe(readFileSync(LANG_GOLDEN, 'utf8'))
+    expect(body).toContain('på tyska och engelska')
+    expect(body).toContain('`/de/`')
+    expect(body).toContain('https://kund.se/en/privacy')
+    expect(body).toMatch(/tyska.*ingen integritetspolicy/)
+    expect(body).toContain('- `src/pages/en/contact.astro:5`: "Karta till kontoret"')
+    expect(body).toContain('uppdateras från 1.1.2 till 1.1.4')
+    expect(body).toContain('Ingen besökare får frågan igen')
+    expect(body).not.toMatch(/\{\{|\}\}/)
+    expect(body).not.toContain('SECRET-EVIDENCE-TEXT')
+  })
+
+  test('main already on the release: no update paragraph, and no CONSENT_VERSION lookup', async () => {
+    const dir = langDir()
+    await openPr(dir, opts(langFake(lockAt('1.1.4', NEW)), { consentVersionAt: () => null }))
+    const body = readFileSync(join(dir, '.rollout/pr-body-site-language.md'), 'utf8')
+    expect(body).not.toContain('uppdateras från')
+    expect(body).toContain('Ingen besökare får frågan igen')
   })
 })

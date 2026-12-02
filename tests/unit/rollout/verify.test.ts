@@ -16,7 +16,7 @@ import type { Report } from '../../../ci/rollout/types'
 import { type Checks, embedRoutes, type Exec, filterRoutes, formatVerify, MIN_FREE_GB, minFreeGb, ORIGIN, type VerifyDeps, verify, verifyOutput } from '../../../ci/rollout/verify'
 
 const PKG = '@visionmediahq/astro-consent'
-const STEP_NAMES = ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'fonts', 'docker']
+const STEP_NAMES = ['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'fonts', 'docker', 'language']
 const DEMO_REPORT = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures/demo-report.json'), 'utf8')) as Report
 const report = (over: Partial<Report> = {}): Report => ({ ...DEMO_REPORT, astro: { major: 7, output: 'static' }, ...over })
 
@@ -138,6 +138,7 @@ function fake(
       called.add(`fonts ${base}`),
       paths.flatMap((path) => (o?.widths ?? [360, 1280]).map((width): FontsPage => ({ path, width, google: [], woff2: [], loaded: [], used: [], chars: {}, bodyFamily: 'Arial' })))
     ),
+    language: async () => [],
     daisyuiParts: (distDir) => (called.add(`daisyuiParts ${distDir}`), []),
     close: async () => void called.add('close'),
     ...opts.checks,
@@ -339,7 +340,7 @@ describe('verify', () => {
     const dir = siteDir()
     const f = fake()
     const result = await verify(dir, report(), { deps: f.deps })
-    expect(result.steps.map((s) => [s.step, s.name, s.pass, s.skipped ?? false])).toEqual(STEP_NAMES.map((name, i) => [i + 1, name, true, name === 'fonts']))
+    expect(result.steps.map((s) => [s.step, s.name, s.pass, s.skipped ?? false])).toEqual(STEP_NAMES.map((name, i) => [i + 1, name, true, name === 'fonts' || name === 'language']))
     expect(result.pass).toBe(true)
     const pushes = f.calls.filter((c) => c.startsWith('git push'))
     expect(pushes).toEqual([`git push --force-with-lease=consent-banner:${SHA} origin consent-banner`])
@@ -473,13 +474,16 @@ describe('verify', () => {
     expect(evidence(dir, '5-clip.txt')).toContain('/ 360px button "OK" 44px in 326px CLIPPED (covered by another element)')
   })
 
-  test('step 5: an embed button cut off by an overflow:hidden ancestor fails and says so (#43)', async () => {
+  test('step 5: an embed button cut off by an ancestor fails and names the clipped part (#43, #32)', async () => {
     const dir = siteDir()
-    const cut: ClipResult = { path: '/kontakt/', width: 360, kind: 'button', button: 'Visa Google Maps', w: 150, boxW: 326, over: false, out: false, covered: false, cut: true, clipped: true }
-    const f = fake({ checks: { clip: async () => [cut] } })
+    const cut: ClipResult = { path: '/kontakt/', width: 360, kind: 'button', button: 'Visa Google Maps', w: 150, boxW: 326, over: false, out: false, covered: false, cut: true, cutAt: '"Visa Google Maps" bottom 42px by div.m (overflow: hidden)', clipped: true }
+    const bare: ClipResult = { ...cut, path: '/om/', cutAt: undefined }
+    const f = fake({ checks: { clip: async () => [cut, bare] } })
     const result = await verify(dir, report(), { deps: f.deps })
     expect(result.steps.at(-1)).toMatchObject({ step: 5, pass: false })
-    expect(evidence(dir, '5-clip.txt')).toContain('/kontakt/ 360px button "Visa Google Maps" 150px in 326px CLIPPED (cut off by an overflow:hidden ancestor)')
+    const text = evidence(dir, '5-clip.txt')
+    expect(text).toContain('/kontakt/ 360px button "Visa Google Maps" 150px in 326px CLIPPED (cut off: "Visa Google Maps" bottom 42px by div.m (overflow: hidden))')
+    expect(text).toContain('/om/ 360px button "Visa Google Maps" 150px in 326px CLIPPED (cut off: by an ancestor)')
   })
 
   test('step 5: a banner control with no border fails and names the likely cause (#115)', async () => {
@@ -993,6 +997,7 @@ describe('verify', () => {
       [7, true, false],
       [8, true, true],
       [9, true, true],
+      [10, true, true],
     ])
     expect(expected).toEqual([
       ['/', true],
@@ -1091,7 +1096,7 @@ describe('verify: final review fixes', () => {
     }
     const result = await verify(siteDir(), report(), { deps: f.deps })
     expect(result.pass).toBe(false)
-    expect(result.steps.map((s) => [s.step, s.pass])).toEqual([...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [n, true]), [10, false]])
+    expect(result.steps.map((s) => [s.step, s.pass])).toEqual([...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [n, true]), [11, false]])
     expect(result.steps.at(-1)).toMatchObject({ name: 'clean' })
     expect(result.steps.at(-1)!.evidence).toContain('.astro/types.d.ts')
     expect(result.steps.at(-1)!.evidence).toMatch(/\.gitignore/)

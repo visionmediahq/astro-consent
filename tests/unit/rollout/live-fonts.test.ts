@@ -244,8 +244,8 @@ describe('merge on fonts-selfhost', () => {
       if (line === `git merge-base --is-ancestor ${'d'.repeat(40)} origin/main`) return { code: o.otherBranch === 'merged' ? 0 : 1, out: '' }
       if (line === 'gh pr list -R visionmediahq/site-1277834673 --head consent-banner --state open --json url,title')
         return { code: 0, out: JSON.stringify(o.otherPr ? [{ url: 'https://github.com/visionmediahq/site-1277834673/pull/3', title: 'Samtyckesbanner (astro-consent)' }] : []) }
-      // No astro-consent-update or sentry-selfhost branch or PR on GitHub.
-      for (const other of ['astro-consent-update', 'sentry-selfhost']) {
+      // No astro-consent-update, sentry-selfhost or site-language branch or PR on GitHub.
+      for (const other of ['astro-consent-update', 'sentry-selfhost', 'site-language']) {
         if (line === `git ls-remote --heads origin refs/heads/${other}`) return { code: 0, out: '' }
         if (line === `gh pr list -R visionmediahq/site-1277834673 --head ${other} --state open --json url,title`) return { code: 0, out: '[]' }
       }

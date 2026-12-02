@@ -15,6 +15,7 @@ import { checkEmbedBoxes, compareEmbedHeights } from '../../../ci/rollout/checks
 import { checkRequests } from '../../../ci/rollout/checks/requests'
 import { shots } from '../../../ci/rollout/checks/shots'
 import { wcagContrast } from '../../../ci/rollout/lib/colour'
+import sharp from 'sharp'
 
 const MAPS = 'https://www.google.com/maps/embed?pb=fixture'
 const CAL = 'https://calendar.google.com/calendar/embed?src=fixture'
@@ -110,6 +111,8 @@ const FIXTURES: Record<string, string> = {
   sticky: embedPage(`add(el); localStorage.setItem('sticky', '1')`, `if (localStorage.getItem('sticky')) document.querySelectorAll('[data-consent-embed]').forEach(add)`),
   other: embedPage(`add(el); const s = document.createElement('script'); s.src = '${PIXEL}'; document.head.appendChild(s)`),
   oneoff: embedPage(`add(el)`),
+  // #29: a second map iframe appears in the other embed, without data-active on it.
+  twoframes: embedPage(`add(el); const f = document.createElement('iframe'); f.src = '${MAPS}'; document.querySelector('#b').appendChild(f)`),
   // A loaded map keeps fetching tiles until the page goes away (a client PR live: tile and RPC
   // requests from the old map fired as the reload started and were counted as "after reload").
   // Visa that leaves no embed behind but makes the reloaded page request the registry anyway.
@@ -126,6 +129,9 @@ const FIXTURES: Record<string, string> = {
   widget: mixed(widget + iframeEmbed('google-maps', MAPS)),
   mixa: mixed(iframeEmbed('google-maps', MAPS) + iframeEmbed('google-calendar', CAL) + widget),
   mixb: mixed(iframeEmbed('google-calendar', CAL) + widget + iframeEmbed('google-maps', MAPS) + iframeEmbed('google-maps', MAPS)),
+  // #30: each service on one page only; the Visa alltid check must not open the other page to look.
+  solo: mixed(iframeEmbed('google-maps', MAPS)),
+  calonly: mixed(iframeEmbed('google-calendar', CAL)),
   greedya: mixed(iframeEmbed('google-maps', MAPS) + iframeEmbed('google-calendar', CAL), true),
   greedyb: mixed(iframeEmbed('google-calendar', CAL) + iframeEmbed('google-maps', MAPS), true),
   // #46: light text on the light placeholder (a dark theme without base-200), and a readable control.
@@ -249,6 +255,15 @@ const FIXTURES: Record<string, string> = {
   cutokx: page(`<style>html,body{height:100%}body{overflow-x:hidden}</style><div style="height:900px"></div>${cutPlaceholder('m')}`),
   // The button fits, but the row's "Visa alltid" and "Öppna" wrap below the box's edge.
   cutrow: page(`<style>.m{height:300px;overflow:hidden}</style><div class="m"><div data-consent-embed="google-maps"><p style="height:270px;margin:0">Google Maps</p><button data-load>Visa</button><br><label><input type="checkbox" data-remember> Visa alltid</label><br><a data-open href="${MAPS}">Öppna</a></div></div>`),
+  // #32: clipping by an ancestor that is not overflow: hidden on the embed's own parent. A clipping
+  // wrapper (clip-path inset, and a shape that is sampled); a fixed banner in an overflow:hidden
+  // wrapper that is its containing block (transform). Controls: the same wrapper without transform,
+  // and an absolute placeholder whose containing block is outside the overflow:hidden box, escape it.
+  clippath: page(`<style>.cp{clip-path:inset(0 0 60px 0)}</style>${cutPlaceholder('cp')}`),
+  clipcircle: page(`<style>.cc{clip-path:circle(120px at 50% 120px)}</style>${cutPlaceholder('cc')}`),
+  bannerclip: page(`<div style="overflow:hidden;height:20px;transform:translateZ(0)">${banner('position:fixed;top:0;left:0;right:0;background:#fff;padding:8px')}</div>`),
+  bannerescape: page(`<div style="overflow:hidden;height:20px">${banner('position:fixed;top:0;left:0;right:0;background:#fff;padding:8px')}</div>`),
+  absescape: page(`<div style="position:relative;height:600px"><div style="overflow:hidden;height:100px"><div style="position:absolute;top:0;left:0;right:0">${cutPlaceholder('x')}</div></div></div>`),
   // #122 (a client site): a ruled texture, a repeating currentColor line on a z-index -1 ::before at
   // opacity 0.018 in an isolated footer, is composited onto the background instead of giving up.
   faintlines: page(`<style>.textured{position:relative;isolation:isolate;background:#16110f;color:#f7f4f3;padding:24px}.textured::before{content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;background-image:repeating-linear-gradient(180deg,currentColor 0,currentColor 1px,transparent 1px,transparent 34px);opacity:.018}</style><footer class="textured"><div data-privacy-links><button data-consent-open style="color:inherit;background:none;border:0">Cookie-inställningar</button> <a href="/integritet" style="color:inherit">Integritetspolicy</a></div></footer>`),
@@ -257,6 +272,12 @@ const FIXTURES: Record<string, string> = {
   faintveil: page(`<style>${PF.replace('#000', '#fff')}footer::before{content:"";position:absolute;inset:0;background:#fff;opacity:.2}</style><footer><div data-privacy-links><a href="/integritet" style="color:#6b6b6b">Integritetspolicy</a></div></footer>`),
   faintveil3: page(`<style>${PF.replace('#000', '#fff')}footer::before{content:"";position:absolute;inset:0;background:#fff;opacity:.3}</style><footer><div data-privacy-links><a href="/integritet" style="color:#6b6b6b">Integritetspolicy</a></div></footer>`),
   fainturl: page(`<style>${PF}footer::before{content:"";position:absolute;inset:0;background-image:url("/texture.png");opacity:.1}</style><footer>${whiteLink}</footer>`),
+  // #21: a scroll-triggered entrance animation (as the starter's [data-animate]) fades the footer in
+  // from red over 1.5 s when it enters the view. A shot taken mid-animation shows red.
+  animfooter: page(`<style>footer{background:#fff;padding:24px}footer.in{animation:enter 1.5s linear}@keyframes enter{from{background:#f00}to{background:#fff}}</style>${banner()}
+  <main style="height:1600px">Start</main>
+  <footer><div data-privacy-links><a href="/integritet" style="color:#333">Integritetspolicy</a></div></footer>
+  <script>new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) e.target.classList.add('in') }).observe(document.querySelector('footer'))</script>`),
   // A client site shows its map from sm up; phones get an "open in Google Maps" link instead.
   mobilehidden: page(`<style>@media (max-width: 639px) { .map { display: none } }</style>${banner()}
   <div class="map"><div data-consent-embed="google-maps"><button data-load>Visa</button></div></div>
@@ -279,8 +300,10 @@ for (const [name, html] of Object.entries(FIXTURES)) {
 // A live site answers in 100 ms or more, and the old page runs until the new one commits; this one
 // answers at once unless a fixture needs the old page to keep running through a navigation.
 const SLOW: Record<string, number> = { busy: 600 }
+const opened: Record<string, number> = {}
 const server = createServer((req, res) => {
   const name = (req.url ?? '/').split('?')[0]!.replace(/^\/|\/$/g, '')
+  opened[name] = (opened[name] ?? 0) + 1
   setTimeout(() => {
     try {
       const body = readFileSync(join(dir, name, 'index.html'))
@@ -363,6 +386,10 @@ try {
     expect(!r.visaLoadsOnlyClicked, '/other/ Visa that loads another service fails', r)
   }
   {
+    const r = await paths('/twoframes/')
+    expect(!r.visaLoadsOnlyClicked && r.notes.some((n) => /iframes on page=2/.test(n)), '/twoframes/ a second same-service iframe without data-active fails (#29)', r)
+  }
+  {
     const r = await paths('/flat/')
     expect(!r.visaLoadsOnlyClicked, '/flat/ Visa whose iframe is 0px tall fails', r)
   }
@@ -380,6 +407,17 @@ try {
   {
     const rs = await checkConsentPaths(browser, BASE, ['/mixa/', '/mixb/'])
     expect(rs.every((r) => r.visaLoadsOnlyClicked && r.rememberAutoShows && r.nekaLoadsNothing), '/mixa/ /mixb/ Visa alltid loads its own service only', rs)
+  }
+  {
+    // Per page: Visa (open, reload), Visa alltid (open, reload), Neka (open). A search that opens the
+    // other page to look for the service would make it 6.
+    for (const k of ['solo', 'calonly']) opened[k] = 0
+    const rs = await checkConsentPaths(browser, BASE, ['/solo/', '/calonly/'])
+    expect(
+      rs.every((r) => r.rememberAutoShows && r.notes.some((n) => /no other page has it, checked a reload/.test(n))) && opened.solo === 5 && opened.calonly === 5,
+      '/solo/ /calonly/ Visa alltid on a service on one page only reloads that page without opening the other (#30)',
+      { opened: { solo: opened.solo, calonly: opened.calonly }, rs },
+    )
   }
   {
     const rs = await checkConsentPaths(browser, BASE, ['/greedya/', '/greedyb/'])
@@ -402,6 +440,23 @@ try {
   {
     const rows = await checkClip(browser, BASE, ['/cutrow/'], [360])
     expect(rows.some((r) => r.button === 'Visa' && r.cut), '/cutrow/ the Visa row cut off below the button', rows)
+  }
+  {
+    const rows = await checkClip(browser, BASE, ['/clippath/'], [360])
+    const visa = rows.find((r) => r.button === 'Visa')
+    expect(!!visa?.cut && /bottom \d+px/.test(visa.cutAt ?? '') && /clip-path/.test(visa.cutAt ?? ''), '/clippath/ Visa cut off by an ancestor clip-path inset, the clipped part reported (#32)', rows)
+  }
+  {
+    const rows = await checkClip(browser, BASE, ['/clipcircle/'], [360])
+    expect(rows.some((r) => r.button === 'Visa' && r.cut && /clip-path/.test(r.cutAt ?? '')), '/clipcircle/ Visa outside an ancestor clip-path circle (#32)', rows)
+  }
+  {
+    const rows = await checkClip(browser, BASE, ['/bannerclip/'], [360])
+    expect(rows.some((r) => r.button === 'Neka' && r.cut && /bottom \d+px .*overflow/.test(r.cutAt ?? '')), '/bannerclip/ a fixed banner cut by the overflow:hidden wrapper that contains it (#32)', rows)
+  }
+  {
+    const rows = await checkClip(browser, BASE, ['/bannerescape/', '/absescape/'], [360])
+    expect(rows.every((r) => !r.cut), '/bannerescape/ /absescape/ an overflow:hidden box that is not the containing block does not clip (#32)', rows)
   }
   {
     const rows = await checkClip(browser, BASE, ['/cutok/', '/cutokx/'], [360])
@@ -561,6 +616,18 @@ try {
       '/mobilehidden/ an embed hidden at 360px gets no placeholder or map shot there, and both at 1280px',
       names,
     )
+  }
+  {
+    // #21: the footer shot waits for the entrance animation: its top-left pixel is the final white.
+    const out = join(dir, 'shots-animfooter')
+    const files = await shots(browser, BASE, ['/animfooter/'], out, [1280], { stub: true })
+    const footer = files.find((f) => f.endsWith('-footer.png'))!
+    const { data, info } = await sharp(footer).raw().toBuffer({ resolveWithObject: true })
+    const at = (x: number, y: number) => [...data.subarray((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 3)]
+    // The footer is the last thing on the page: the 800px shot ends with it, under the fixed banner
+    // (about 30px). 50px up from the bottom, at the right edge, is the footer's own background.
+    const pixel = at(info.width - 4, info.height - 50)
+    expect(pixel.every((c) => c >= 250), '/animfooter/ the footer shot is taken after the 1.5 s entrance animation, not mid-way (#21)', pixel)
   }
 } finally {
   await browser.close()

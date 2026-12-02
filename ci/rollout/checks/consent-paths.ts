@@ -14,9 +14,9 @@ export interface ConsentPathResult {
    */
   visaLoadsOnlyClicked: boolean
   /**
-   * "Visa alltid" + "Visa" on the first embed (service S), then the next page that has S (or a
-   * reload when no other page has it): its S embeds activate without a click, embeds of other
-   * services stay placeholders, and no banner opens.
+   * "Visa alltid" + "Visa" on the first embed (service S), then the next page that has S, as the
+   * one-off Visa check saw it (or a reload when no other page has it): its S embeds activate
+   * without a click, embeds of other services stay placeholders, and no banner opens.
    */
   rememberAutoShows: boolean
   /** After Neka: no registry request, no iframe, banner closed. */
@@ -46,11 +46,14 @@ const MIN_SIDE = 100
 const active = (page: Page) => page.locator('[data-consent-embed][data-active]')
 
 /**
- * The pages to try, in order, for carrying "Visa alltid" over from `paths[i]`: every other page
- * starting with the next one, then `paths[i]` itself (a reload) as the fallback.
+ * The pages to try, in order, for carrying "Visa alltid" over from `paths[i]`: every other page that
+ * `has` the remembered service, starting with the next one, then `paths[i]` itself (a reload) as the
+ * fallback. `has` answers from the embeds the one-off Visa check already saw on each page, so a page
+ * without the service is never opened to look (#30: on a large live site that was a page open per
+ * page, up to ~55 s each, when the service is on one page only).
  */
-export function rememberCandidates(paths: string[], i: number): string[] {
-  const others = paths.map((_, k) => paths[(i + 1 + k) % paths.length]!).filter((p, k) => (i + 1 + k) % paths.length !== i)
+export function rememberCandidates(paths: string[], i: number, has: (path: string) => boolean): string[] {
+  const others = paths.map((_, k) => paths[(i + 1 + k) % paths.length]!).filter((p, k) => (i + 1 + k) % paths.length !== i && has(p))
   return [...others, paths[i]!]
 }
 
@@ -65,6 +68,47 @@ export interface RememberCounts {
   otherActive: number
   banner: boolean
 }
+
+export interface VisaCounts {
+  /** Neka was clicked in a banner that was really shown. */
+  declined: boolean
+  /** Registry requests before the click (must be 0). */
+  before: number
+  /** The clicked embed got data-active. */
+  clicked: boolean
+  /** The clicked embed is a script widget ([data-script]). */
+  widget: boolean
+  /** Iframes inside the clicked embed. */
+  own: number
+  /** Active embeds on the page, and active iframe embeds (not widgets) among them. */
+  active: number
+  activeIframes: number
+  /** Iframes on the page that are inside an embed or load from a registry host (#29). */
+  pageIframes: number
+  /** Registry requests after the click that belong to another service. */
+  foreign: number
+  /** Active embeds plus embed iframes after the reload, and registry requests during it. */
+  reloaded: number
+  afterReload: number
+  /** The loaded iframe is at least MIN_SIDE px each way (always true for a widget). */
+  visible: boolean
+}
+
+/**
+ * A one-off Visa loads the clicked embed and nothing else. For an iframe embed the page's iframes
+ * are counted too, not only [data-active]: a second same-service iframe without data-active would
+ * otherwise go unnoticed (#29). A widget may add iframes of its own, so they are not counted for it.
+ */
+export const visaOk = (c: VisaCounts): boolean =>
+  c.declined &&
+  c.before === 0 &&
+  c.clicked &&
+  (c.widget || (c.own === 1 && c.pageIframes === c.activeIframes)) &&
+  c.active === 1 &&
+  c.foreign === 0 &&
+  c.reloaded === 0 &&
+  c.afterReload === 0 &&
+  c.visible
 
 /** Remembering service S grants S only: every S embed loads, nothing else does, no banner. */
 export const rememberOk = (c: RememberCounts): boolean => c.clicked && c.same > 0 && c.sameActive === c.same && c.otherActive === 0 && !c.banner
@@ -103,12 +147,14 @@ async function visaOnlyClicked(browser: Browser, base: string, path: string, stu
   try {
     const hits = recordBlocked(page)
     await open(page, base, path)
+    // The page's services as it loads, before any click: the Visa alltid check pairs pages by them (#30).
+    const services = new Set(await embeds(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-consent-embed') ?? '')))
     const declined = await decline(page, notes, 'visa')
     const count = await embeds(page).count()
     if (count === 0) {
       notes.push('visa: no [data-consent-embed] on the page')
       if (filterService) notes.push(`filter: no ${filterService} embed on the page`)
-      return { ok: false, filter: 'none', openHref: null, filterKept: null }
+      return { ok: false, filter: 'none', openHref: null, filterKept: null, services }
     }
     const first = embeds(page).first()
     const service = await first.getAttribute('data-consent-embed')
@@ -126,6 +172,11 @@ async function visaOnlyClicked(browser: Browser, base: string, path: string, stu
     const widget = (await first.getAttribute('data-script')) !== null
     const own = await first.locator('iframe').count()
     const total = await active(page).count()
+    const activeIframes = await page.locator('[data-consent-embed][data-active]:not([data-script])').count()
+    const frameSrcs = await page.locator('iframe').evaluateAll((fs) =>
+      fs.map((f) => ({ inEmbed: !!f.closest('[data-consent-embed]'), src: (f as HTMLIFrameElement).src })),
+    )
+    const pageIframes = frameSrcs.filter((f) => f.inEmbed || (f.src && matchesRegistry(f.src) !== null)).length
     const filter = own && !widget ? await first.locator('iframe').first().evaluate((f) => getComputedStyle(f).filter) : 'none'
     // The loaded iframe's layout box must have a real size: a site rule can collapse it to nothing
     // (site 1243335100). offsetWidth/Height ignore transforms, so an entrance animation cannot shrink it.
@@ -141,27 +192,27 @@ async function visaOnlyClicked(browser: Browser, base: string, path: string, stu
     await open(page, base, path)
     const reloaded = (await active(page).count()) + (await iframes(page).count())
     const afterReload = hits.length - afterClick
-    const ok = declined && before === 0 && clicked && (widget || own === 1) && total === 1 && foreign.length === 0 && reloaded === 0 && afterReload === 0 && visible
+    const ok = visaOk({ declined, before, clicked, widget, own, active: total, activeIframes, pageIframes, foreign: foreign.length, reloaded, afterReload, visible })
     if (!ok) {
       notes.push(
-        `visa: before click blocked=${before}; clicked ${service} data-active=${clicked} iframe=${own}${size ? ` ${size.w}x${size.h}px` : ''}, active on page=${total} of ${count} embeds; ` +
+        `visa: before click blocked=${before}; clicked ${service} data-active=${clicked} iframe=${own}${size ? ` ${size.w}x${size.h}px` : ''}, active on page=${total} of ${count} embeds; iframes on page=${pageIframes} for ${activeIframes} active iframe embeds; ` +
           `other services=${JSON.stringify(foreign.slice(0, 3))}; after reload active+iframes=${reloaded} blocked=${afterReload}`,
       )
     }
-    if (!filterService) return { ok, filter, openHref, filterKept: null }
-    if (service === filterService) return { ok, filter, openHref, filterKept: filter !== 'none' }
+    if (!filterService) return { ok, filter, openHref, filterKept: null, services }
+    if (service === filterService) return { ok, filter, openHref, filterKept: filter !== 'none', services }
     const other = await filterOf(page, filterService)
     if (other === null) {
       notes.push(`filter: no ${filterService} embed on the page`)
-      return { ok, filter, openHref, filterKept: null }
+      return { ok, filter, openHref, filterKept: null, services }
     }
-    return { ok, filter: other, openHref, filterKept: other !== 'none' }
+    return { ok, filter: other, openHref, filterKept: other !== 'none', services }
   } finally {
     await context.close()
   }
 }
 
-async function rememberCarries(browser: Browser, base: string, a: string, candidates: string[], stub: boolean, notes: string[]) {
+async function rememberCarries(browser: Browser, base: string, a: string, candidates: (service: string) => string[], onePage: boolean, stub: boolean, notes: string[]) {
   const { context, page } = await freshPage(browser, stub)
   try {
     await open(page, base, a)
@@ -174,18 +225,18 @@ async function rememberCarries(browser: Browser, base: string, a: string, candid
     await first.locator('[data-load]').click()
     await page.waitForTimeout(1000)
     const clicked = (await first.getAttribute('data-active')) !== null
-    // Remembering S grants S only, so the pair is the next page that has an S embed (a reload of
-    // `a` when none does). Pages without S are only looked at, never asserted.
+    // Remembering S grants S only, so the pair is the next page known to have an S embed (a reload
+    // of `a` when none does, or when none of them has it once opened).
     const same = page.locator(`[data-consent-embed="${service}"]`)
     let b = a
-    for (const p of candidates) {
+    for (const p of candidates(service)) {
       await open(page, base, p)
       if (await same.count()) {
         b = p
         break
       }
     }
-    if (b === a && candidates.length > 1) notes.push(`remember ${service}: no other page has it, checked a reload of ${a}`)
+    if (b === a && !onePage) notes.push(`remember ${service}: no other page has it, checked a reload of ${a}`)
     const c = {
       clicked,
       same: await same.count(),
@@ -239,10 +290,21 @@ export async function checkConsentPaths(
 ): Promise<ConsentPathResult[]> {
   const stub = opts.stub ?? true
   const results: ConsentPathResult[] = []
-  for (const [i, path] of mapPaths.entries()) {
+  // The one-off Visa check on every page first: it records each page's services, which the Visa
+  // alltid check then pairs pages by without opening any (#30). Each check has a fresh context, so
+  // the order does not change what they measure.
+  const visas: Awaited<ReturnType<typeof visaOnlyClicked>>[] = []
+  const notesOf: string[][] = []
+  for (const path of mapPaths) {
     const notes: string[] = []
-    const visa = await visaOnlyClicked(browser, base, path, stub, notes, opts.expectFilter?.(path) ?? null)
-    const rememberAutoShows = await rememberCarries(browser, base, path, rememberCandidates(mapPaths, i), stub, notes)
+    notesOf.push(notes)
+    visas.push(await visaOnlyClicked(browser, base, path, stub, notes, opts.expectFilter?.(path) ?? null))
+  }
+  for (const [i, path] of mapPaths.entries()) {
+    const notes = notesOf[i]!
+    const visa = visas[i]!
+    const candidates = (service: string) => rememberCandidates(mapPaths, i, (p) => visas[mapPaths.indexOf(p)]?.services.has(service) ?? false)
+    const rememberAutoShows = await rememberCarries(browser, base, path, candidates, mapPaths.length === 1, stub, notes)
     const nekaLoadsNothing = await nekaNothing(browser, base, path, stub, notes)
     const filterKept = visa.filterKept
     if (filterKept === false) notes.push('filter: expected a CSS filter on the loaded iframe, got none')

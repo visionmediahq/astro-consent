@@ -1,0 +1,50 @@
+## Vad ändras
+
+- Samtyckesbannern, platshållarna för externt innehåll och länkarna i sidfoten är nu på sidans språk på sajtens sidor på tyska och engelska (`/de/` och `/en/`). Förut var de svenska där. De svenska sidorna ser ut som förut.
+- Sajtens egna filer som visar bannern, länkarna och platshållarna får sidans språk (`lang`). Inga nya filer.
+- `src/data/privacy.json`: länken till integritetspolicyn går till policyn på samma språk: engelska https://kund.se/en/privacy.
+- På tyska hittades ingen integritetspolicy på det språket, så länken där går till den svenska.
+- `@visionmediahq/astro-consent` uppdateras från 1.1.2 till 1.1.4, som har texterna på de här språken.
+- Ett val gäller på alla språk: den som redan valt på en svensk sida får inte frågan igen på de andra språken.
+- Ingen besökare får frågan igen: samtyckestexterna (`CONSENT_VERSION`) är desamma.
+
+Sajtens egna texter i platshållarna (`title`) visas som de är skrivna. Kontrollera att de är på sidans språk:
+
+- `src/pages/en/contact.astro:5`: "Karta till kontoret"
+
+Filer:
+
+- `package-lock.json`
+- `package.json`
+- `src/data/privacy.json`
+- `src/layouts/Layout.astro`
+- `src/pages/en/contact.astro`
+
+## Så testar du
+
+1. Öppna https://kund.se/de/ i ett privat fönster: bannern är på tyska, och länken "Cookie-Einstellungen" i sidfoten också. Gör ett val.
+2. Stäng de privata fönstren och öppna https://kund.se/en/ i ett nytt privat fönster: bannern är på engelska, och länken "Cookie settings" i sidfoten också. Gör ett val.
+3. Öppna https://kund.se/ i samma fönster: bannern visas inte igen, och "Cookie-inställningar" i sidfoten öppnar den på svenska.
+
+## Kontroller
+
+Kontrollerat lokalt med `ci/rollout` (astro-consent @ 0123456):
+
+- ok: 1. lockfile
+- ok: 2. build
+- ok: 3. requests
+- ok: 4. consent-paths
+- ok: 5. clip
+- ok: 6. contrast
+- ok: 7. screenshots
+- ok: 8. docker
+
+Skärmbilder (360/1280 px):
+
+- [en-360-open.png](https://github.com/visionmediahq/site-factory/blob/main/docs/rollout/2026-10-06-astro-consent/kund/en-360-open.png)
+
+**Mergas efter verifiering och livekontroll.**
+
+## Relaterade ärenden
+
+Inga

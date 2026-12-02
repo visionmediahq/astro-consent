@@ -7,13 +7,16 @@
 // adds links or asks a human rather than hides a page.
 import { posix } from 'node:path'
 import ts from 'typescript'
-import type { FooterInfo, Report } from '../types'
+import { LANGS } from '../../../src/text/lang'
+import type { FooterInfo, LanguagesInfo, Report, SiteLang } from '../types'
 import { type AstroNode, attr, parseAstro } from '../lib/astro-ast'
 import { parseModule } from '../lib/ts-ast'
 import { astroImports } from '../lib/site-imports'
 import type { SiteFiles } from '../lib/site-files'
 
 export type DetectedStructure = Pick<Report, 'layouts' | 'footers' | 'footerless' | 'policyPage'> & {
+  /** The site's other languages and their policy pages (#156); detect adds `astroI18n` from the config. */
+  languages: Omit<LanguagesInfo, 'astroI18n'>
   /** `.astro` files under src/ that did not parse; they are skipped everywhere else. */
   parseErrors: { file: string; message: string }[]
   /**
@@ -26,6 +29,8 @@ export type DetectedStructure = Pick<Report, 'layouts' | 'footers' | 'footerless
    * the banner on them. The 404 and 500 pages, CMS admin shells and redirect-only pages are left out.
    */
   ownHtmlPages: string[]
+  /** Pages under a language route parameter (`/[lang]/…`, review of #192): their language is unknown here. */
+  dynamicLangRoutes: string[]
 }
 
 interface Parsed {
@@ -58,7 +63,39 @@ const POLICY_INSIDE = (leaf: string): boolean =>
  * version of a Swedish client site is rarer than that. Treating it as foreign only demoted the
  * route, so leaving it out at worst lets an Italian page tie with a Swedish one at the same depth.
  */
-const FOREIGN_PREFIX = /^\/(?:en|de|fi|no|nb|nn|da|is|fr|es|nl|pl|pt|ru|uk|et|lv|lt|ar|tr|zh|ja|ko)(?:-[a-z]{2})?\//i
+const FOREIGN_CODES = '(?:en|de|fi|no|nb|nn|da|is|fr|es|nl|pl|pt|ru|uk|et|lv|lt|ar|tr|zh|ja|ko)(?:-[a-z]{2})?'
+const FOREIGN_PREFIX = new RegExp(`^/${FOREIGN_CODES}/`, 'i')
+/** A route that is another language's page, `/<code>` or `/<code>/…` (#156); group 1 is the code. */
+const LANGUAGE_ROUTE = new RegExp(`^/(${FOREIGN_CODES})(?:/|$)`, 'i')
+
+/** The languages besides Swedish the package has text for: the ones wire and verify handle. */
+export const SITE_LANGS = LANGS.filter((l): l is SiteLang => l !== 'sv')
+export const isSiteLang = (code: string): code is SiteLang => (SITE_LANGS as readonly string[]).includes(code)
+/** The package language a route code is in: `en` and `en-gb` are `en`; null for one it has no text for (review of #192). */
+export const siteLangOf = (code: string): SiteLang | null => {
+  const base = code.toLowerCase().split('-')[0]!
+  return isSiteLang(base) ? base : null
+}
+/** The package languages among `codes`, each once, in order. */
+export const siteLangsOf = (codes: readonly string[]): SiteLang[] => [...new Set(codes.flatMap((c) => siteLangOf(c) ?? []))]
+/** A page route whose first segment is a language parameter (`/[lang]`, `/[locale]/om`). */
+const DYNAMIC_LANG = /^\/\[(?:\.\.\.)?(?:lang|locale|language|lng)\](?:\/|$)/i
+
+/** The language code of a route under another language's folder (`/en/kontakt` → `en`), or null for a Swedish route. */
+export const languageOfRoute = (route: string): string | null => LANGUAGE_ROUTE.exec(route)?.[1]?.toLowerCase() ?? null
+
+/**
+ * The non-Swedish languages `routes` publish (#156): each code of `FOREIGN_PREFIX`'s list that has
+ * a route `/<code>` or `/<code>/…`, lowercased, sorted. `/engelska` is not one, nor `/sv/` or `/it/`.
+ */
+export function languagesOf(routes: string[]): string[] {
+  const codes = new Set<string>()
+  for (const route of routes) {
+    const code = languageOfRoute(route)
+    if (code) codes.add(code)
+  }
+  return [...codes].sort()
+}
 
 const isPage = (file: string): boolean => file.startsWith('src/pages/')
 
@@ -280,26 +317,71 @@ export function detectStructure(files: SiteFiles): DetectedStructure {
     return footers > 1 ? [{ page, footers }] : []
   })
 
+  const routes = files
+    .list('src/pages/**/*.{astro,md,mdx}')
+    .filter((f) => isRoute(f))
+    .map(routeOf)
+  const codes = languagesOf(routes)
+  const policyPages: LanguagesInfo['policyPages'] = {}
+  const own = siteLangsOf(codes)
+  for (const lang of SITE_LANGS) {
+    if (!own.includes(lang)) continue
+    const page = languagePolicyOf(routes, lang)
+    if (page !== null) policyPages[lang] = page
+  }
+
+  return {
+    layouts,
+    footers,
+    footerless,
+    policyPage: bestPolicy(routes, POLICY),
+    languages: { codes, policyPages },
+    dynamicLangRoutes: routes.filter((r) => DYNAMIC_LANG.test(r)),
+    parseErrors,
+    multiFooterPages,
+    ownHtmlPages,
+  }
+}
+
+/**
+ * The privacy page among `routes` (dynamic routes left out) whose leaf matches `words`, or starts a
+ * later word of the slug with one.
+ */
+function bestPolicy(routes: string[], words: RegExp): string | null {
   // #61 (site 1369693991): the glob order put `/en/gdpr` before `/gdpr`. A route under another language's
   // prefix (`/en/`, `/de/`…) comes last; then a cookie page or a slug with the word only later on
   // (#65: `/om-oss/integritetspolicy` beats `/cookies`); then fewer segments, the word, the shorter path.
   const foreign = (route: string): number => (FOREIGN_PREFIX.test(route) ? 1 : 0)
   const depth = (route: string): number => route.split('/').length
-  // A Swedish privacy word first, then gdpr, then English, then a cookie page, then a slug that only
+  // A Swedish privacy word first, then gdpr, then English (or German), then a cookie page, then a slug that only
   // has the word later on (site 1280190874: kopvillkor-och-integritetspolicy-gdpr).
   const rank = (route: string): number => {
     const leaf = leafOf(route)
-    if (!POLICY.test(leaf)) return 4
-    const i = [/^(?:integritet|personuppgift|dataskydd)/i, /^gdpr/i, /^privacy/i].findIndex((r) => r.test(leaf))
+    if (!words.test(leaf)) return 4
+    const i = [/^(?:integritet|personuppgift|dataskydd)/i, /^gdpr/i, /^(?:privacy|datenschutz)/i].findIndex((r) => r.test(leaf))
     return i === -1 ? 3 : i
   }
   const secondary = (route: string): number => (rank(route) >= 3 ? 1 : 0)
-  const policy = files
-    .list('src/pages/**/*.{astro,md,mdx}')
-    .filter((f) => isRoute(f) && !/\[/.test(f))
-    .map(routeOf)
-    .filter((route) => POLICY.test(leafOf(route)) || POLICY_INSIDE(leafOf(route)))
-    .sort((a, b) => foreign(a) - foreign(b) || secondary(a) - secondary(b) || depth(a) - depth(b) || rank(a) - rank(b) || a.length - b.length || a.localeCompare(b))[0]
+  return (
+    routes
+      .filter((route) => !route.includes('['))
+      .filter((route) => words.test(leafOf(route)) || POLICY_INSIDE(leafOf(route)))
+      .sort((a, b) => foreign(a) - foreign(b) || secondary(a) - secondary(b) || depth(a) - depth(b) || rank(a) - rank(b) || a.length - b.length || a.localeCompare(b))[0] ?? null
+  )
+}
 
-  return { layouts, footers, footerless, policyPage: policy ?? null, parseErrors, multiFooterPages, ownHtmlPages }
+/** The policy words on another language's pages: the Swedish and English ones, and German `datenschutz…`. */
+const LANG_POLICY = /^(?:integritet|privacy|cookie|personuppgift|gdpr|dataskydd|datenschutz)/i
+
+/**
+ * The privacy page of language `lang` (#156): `bestPolicy` over the routes under `/<lang>/` only,
+ * with German's word too. null when it has none.
+ */
+export function languagePolicyOf(routes: string[], lang: string): string | null {
+  // Its own folder or a region folder of it (`/en/`, `/en-gb/`).
+  const prefix = new RegExp(`^/${lang.toLowerCase()}(?:-[a-z]{2})?/`, 'i')
+  return bestPolicy(
+    routes.filter((r) => prefix.test(r)),
+    LANG_POLICY,
+  )
 }

@@ -5,7 +5,9 @@
 // fonts-selfhost: from the families in the branch's src/styles/fonts.css. sentry-selfhost: from the
 // CDNs report.sentry found (#93). astro-consent-update: the
 // versions from main's and the branch's lockfiles, the CHANGELOG.md entries in between, and whether
-// every visitor is asked again (CONSENT_VERSION). Each takes the Report,
+// every visitor is asked again (CONSENT_VERSION). site-language (#156): the languages from the
+// report, the policy_urls of the branch's privacy.json, the embeds whose title is site text, and the
+// update when the branch moved the package. Each takes the Report,
 // the flow's verify result (step names and results, never evidence text), the changed file names
 // and issue links. Screenshots are not committed to the site repo: openPr returns the files to copy
 // into site-factory (`screenshotsDir`), and the body links them under `screenshotsBase`. The copy,
@@ -15,16 +17,20 @@ import { join, resolve } from 'node:path'
 import { parseFontsCss } from './checks/fonts'
 import { currentFlow, FLOWS, fontsCssAt, openPrsFrom, statePath, unmergedBranch } from './flows'
 import { type Exec, exec as realExec, tail } from './lib/exec'
-import { normaliseReport } from './lib/report'
+import { languagesOfReport, normaliseReport } from './lib/report'
+import { diskSite } from './lib/site-files'
+import { siteLangsOf } from './detect/structure'
+import { LANG_BRANCH, siteTextEmbeds } from './wire/lang'
 import { SENTRY_FILE, SENTRY_SRC, SENTRY_VERSION, type SentryCdn } from './lib/sentry'
 import { toolNote } from './lib/tool-version'
 import { SERVICES, type ServiceSlug } from '../../src/services'
 import sv from '../../src/text/sv.json'
-import type { Report, VerifyResult } from './types'
+import { TEXTS } from '../../src/text/index'
+import type { Report, SiteLang, VerifyResult } from './types'
 import { ORIGIN, VERIFY_FILE, verify as realVerify } from './verify'
 import { FONTS_BRANCH, FONTS_CSS } from './wire/fonts'
 import { SENTRY_BRANCH } from './wire/sentry'
-import { CHANGELOG_PATH, changelogBetween, consentVersionAt, reaskLine, UPDATE_BRANCH, updateSummary } from './wire/update'
+import { CHANGELOG_PATH, changelogBetween, consentVersionAt, installedOf, reaskLine, UPDATE_BRANCH, updateSummary } from './wire/update'
 
 /** The consent-banner PR's title. No version (#51): the range wire installs moves with each release. */
 export const TITLE = FLOWS['consent-banner'].title
@@ -35,9 +41,9 @@ export interface BodyInput {
   /**
    * Which template block: `consent` or `notice` from the branch's privacy.json (`templateKind`),
    * not the classification; `fonts` for the fonts-selfhost template, `update` for astro-consent-update's,
-   * `sentry` for sentry-selfhost's.
+   * `sentry` for sentry-selfhost's, `language` for site-language's.
    */
-  kind: 'consent' | 'notice' | 'fonts' | 'update' | 'sentry'
+  kind: 'consent' | 'notice' | 'fonts' | 'update' | 'sentry' | 'language'
   /** The services of the consent block, in registry order; empty otherwise. */
   services: ServiceSlug[]
   /** privacy.json has a policy_url, so the banner renders "Läs mer": keeps the `{{#policy}}` blocks (#113). */
@@ -58,6 +64,33 @@ export interface BodyInput {
   sentry?: { cdns: SentryCdn[]; initBeforeBundle: boolean }
   /** astro-consent-update: the versions, the changelog entries in between, and `{{#reask}}` or `{{#noreask}}`. */
   update?: { from: string; to: string; reasks: boolean; changelog: { version: string; text: string }[] }
+  /**
+   * site-language (#156): the languages wired, the policy URL of each that has one (`{{#policyurls}}`,
+   * else `{{#nopolicy}}`), the embeds whose `title` is site text (`{{#sitetexts}}`), the package
+   * update when the branch moved it (`{{#install}}`), and `{{#reask}}` or `{{#noreask}}`.
+   */
+  language?: {
+    langs: SiteLang[]
+    policyUrls: [SiteLang, string][]
+    siteTexts: { file: string; line: number; title: string }[]
+    install: { from: string; to: string } | null
+    reasks: boolean
+  }
+}
+
+/** The languages' names in Swedish, for the site-language body. */
+const LANG_NAMES: Record<SiteLang, string> = { en: 'engelska', de: 'tyska' }
+
+/** One test step per language, then the Swedish page as before. */
+function langSteps(langs: SiteLang[], domain: string): string {
+  const steps = [
+    ...langs.map(
+      (l, i) =>
+        `${i === 0 ? 'Öppna' : 'Stäng de privata fönstren och öppna'} https://${domain}/${l}/ i ett ${i === 0 ? '' : 'nytt '}privat fönster: bannern är på ${LANG_NAMES[l]}, och länken "${TEXTS[l].links.settings}" i sidfoten också. Gör ett val.`,
+    ),
+    `Öppna https://${domain}/ i samma fönster: bannern visas inte igen, och "${sv.links.settings}" i sidfoten öppnar den på svenska.`,
+  ]
+  return steps.map((t, i) => `${i + 1}. ${t}`).join('\n')
 }
 
 // Fills the placeholder texts exactly as src/components/EmbedPlaceholder.astro does.
@@ -65,13 +98,18 @@ const fill = (text: string, vars: Record<string, string>): string => text.replac
 
 const list = (items: string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} och ${items[items.length - 1]}`)
 
-/** Numbered test steps 2.. of the consent block: Neka, one step per service, then "Cookie-inställningar". */
+/**
+ * Numbered test steps 2.. of the consent block: Neka, one step per service, then "Cookie-inställningar".
+ * A service's step clicks the one-off "Visa" first, then reloads and ticks "Visa alltid" before
+ * clicking "Visa" again: the checkbox sits in the placeholder, which the content replaces (#143).
+ */
 function consentSteps(services: ServiceSlug[]): string {
   const steps = [
     'Klicka "Neka" och gå till en sida med externt innehåll: bara platshållare visas, inget innehåll laddas.',
     ...services.map((slug) => {
       const { name } = SERVICES[slug]
-      return `Klicka "${fill(sv.embed.show, { name })}": innehållet laddas. Kryssa "${fill(sv.embed.remember, { name })}" så laddas det direkt framöver.`
+      const show = fill(sv.embed.show, { name })
+      return `Klicka "${show}": innehållet laddas. Ladda om sidan: platshållaren visas igen. Kryssa "${fill(sv.embed.remember, { name })}" och klicka "${show}": efter nästa omladdning laddas innehållet direkt.`
     }),
     'Klicka "Cookie-inställningar" i sidfoten: bannern öppnas igen.',
   ]
@@ -99,6 +137,15 @@ export function renderBody(template: string, input: BodyInput): string {
     ...(input.policy ? ['policy'] : []),
     ...(input.fonts ? ['fonts'] : []),
     ...(input.update ? [input.update.reasks ? 'reask' : 'noreask'] : []),
+    ...(input.language
+      ? [
+          input.language.reasks ? 'reask' : 'noreask',
+          ...(input.language.policyUrls.length ? ['policyurls'] : []),
+          ...(input.language.policyUrls.length < input.language.langs.length ? ['nopolicy'] : []),
+          ...(input.language.siteTexts.length ? ['sitetexts'] : []),
+          ...(input.language.install ? ['install'] : []),
+        ]
+      : []),
     ...(input.sentry ? ['sentry', ...input.sentry.cdns.map((c) => (c === 'jsdelivr' ? 'sentryjsdelivr' : 'sentrycdn')), ...(input.sentry.initBeforeBundle ? ['sentryinitlate'] : [])] : []),
   ])
   const values: Record<string, string> = {
@@ -117,12 +164,18 @@ export function renderBody(template: string, input: BodyInput): string {
     steps: verify.steps.map((s) => `- ${s.skipped ? 'hoppades över' : s.pass ? 'ok' : 'FEL'}: ${s.step}. ${s.name}`).join('\n'),
     screenshots: input.screenshots?.length ? input.screenshots.map((s) => `- [${s.file}](${s.url})`).join('\n') : 'Inga.',
     issues: issues.length ? issues.map((i) => `- ${i}`).join('\n') : 'Inga',
-    fromVersion: input.update?.from ?? '',
-    toVersion: input.update?.to ?? '',
+    fromVersion: input.update?.from ?? input.language?.install?.from ?? '',
+    toVersion: input.update?.to ?? input.language?.install?.to ?? '',
+    langNames: list((input.language?.langs ?? []).map((l) => LANG_NAMES[l])),
+    langFolders: list((input.language?.langs ?? []).map((l) => `\`/${l}/\``)),
+    policyUrls: list((input.language?.policyUrls ?? []).map(([l, u]) => `${LANG_NAMES[l]} ${u}`)),
+    noPolicy: list((input.language?.langs ?? []).filter((l) => !input.language!.policyUrls.some(([p]) => p === l)).map((l) => LANG_NAMES[l])),
+    siteTexts: (input.language?.siteTexts ?? []).map((t) => `- \`${t.file}:${t.line}\`: "${t.title}"`).join('\n'),
+    langSteps: langSteps(input.language?.langs ?? [], domain),
     changelog: (input.update?.changelog ?? []).map((e) => `#### ${e.version}\n\n${e.text}`).join('\n\n'),
   }
   // Repeated until stable: a block may sit inside another ({{#policy}} inside {{#notice}}, #113).
-  const BLOCK = /\{\{#(consent|notice|policy|fonts|reask|noreask|sentry|sentrycdn|sentryjsdelivr|sentryinitlate)\}\}([\s\S]*?)\{\{\/\1\}\}/g
+  const BLOCK = /\{\{#(consent|notice|policy|fonts|reask|noreask|sentry|sentrycdn|sentryjsdelivr|sentryinitlate|policyurls|nopolicy|install|sitetexts)\}\}([\s\S]*?)\{\{\/\1\}\}/g
   let blocks = template
   for (let prev = ''; prev !== blocks; ) {
     prev = blocks
@@ -152,6 +205,8 @@ export interface PrOptions {
 
 export interface PrResult {
   url: string
+  /** The PR was already open (the tool's own): its body was replaced with this run's (#143). */
+  updated: boolean
   /** Screenshots to copy: absolute source, destination relative to site-factory. */
   files: { from: string; to: string }[]
 }
@@ -196,8 +251,9 @@ export const familiesOf = (css: string): string[] => [...new Set(parseFontsCss(c
 /**
  * Opens the PR for the site in `dir` (on a branch of FLOWS, verified). Refuses while the other
  * flow has an open PR (they would conflict). Rebases onto origin/main first if it moved and
- * verifies again in full. An open PR from the branch with one of the flow's titles is returned as
- * it is; one with another title is someone else's and is refused.
+ * verifies again in full. An open PR from the branch with one of the flow's titles gets this run's
+ * body (`gh pr edit --body-file`, #143) and is returned; one with another title is someone else's
+ * and is refused.
  */
 export async function openPr(dir: string, opts: PrOptions): Promise<PrResult> {
   const exec = opts.exec ?? realExec
@@ -257,7 +313,39 @@ export async function openPr(dir: string, opts: PrOptions): Promise<PrResult> {
   let services: ServiceSlug[] = []
   let policy = false
   let update: BodyInput['update']
-  if (branch === UPDATE_BRANCH) {
+  let language: BodyInput['language']
+  if (branch === LANG_BRANCH) {
+    kind = 'language'
+    const langs = siteLangsOf(languagesOfReport(report).codes)
+    if (langs.length === 0) throw new Error('the report has no English or German pages: run detect again on main (run.ts lang refuses such a site)')
+    const privacy = await git('show', 'HEAD:src/data/privacy.json')
+    if (privacy.code !== 0) throw new Error(`src/data/privacy.json is not on the branch: the banner is not wired\n${tail(privacy.out)}`)
+    const urls = ((JSON.parse(privacy.out) as { policy_urls?: Record<string, unknown> }).policy_urls ?? {}) as Record<string, unknown>
+    const show = async (ref: string) => {
+      const r = await git('show', `${ref}:package-lock.json`)
+      if (r.code !== 0) throw new Error(`git show ${ref}:package-lock.json failed:\n${tail(r.out)}`)
+      return r.out
+    }
+    const [mainLock, branchLock] = [await show('origin/main'), await show('HEAD')]
+    // The package moved only when run.ts lang installed the release: then, as on update, whether
+    // every visitor is asked again is read, never guessed.
+    let install: { from: string; to: string } | null = null
+    let reasks = false
+    if (installedOf(mainLock)?.version !== installedOf(branchLock)?.version) {
+      const versionAt = opts.consentVersionAt ?? consentVersionAt
+      const s = updateSummary(mainLock, branchLock, versionAt)
+      if (s.reasks === null) throw new Error(reaskLine(mainLock, branchLock, versionAt))
+      install = { from: s.from, to: s.to }
+      reasks = s.reasks
+    }
+    language = {
+      langs,
+      policyUrls: langs.flatMap((l): [SiteLang, string][] => (typeof urls[l] === 'string' ? [[l, urls[l]]] : [])),
+      siteTexts: siteTextEmbeds(diskSite(root)),
+      install,
+      reasks,
+    }
+  } else if (branch === UPDATE_BRANCH) {
     kind = 'update'
     const show = async (ref: string) => {
       const r = await git('show', `${ref}:package-lock.json`)
@@ -283,7 +371,6 @@ export async function openPr(dir: string, opts: PrOptions): Promise<PrResult> {
   if (open && !flow.ownTitles.includes(open.title)) {
     throw new Error(`an open PR from ${branch} is not this tool's: ${open.url} "${open.title}" (expected "${flow.title}"); resolve it by hand`)
   }
-  if (open) return { url: open.url, files }
 
   const body = renderBody(readFileSync(flow.template, 'utf8'), {
     kind,
@@ -300,11 +387,18 @@ export async function openPr(dir: string, opts: PrOptions): Promise<PrResult> {
       ? { sentry: { cdns: [...new Set((report.sentry?.loaders ?? []).map((l) => l.cdn))].sort(), initBeforeBundle: (report.sentry?.loaders ?? []).some((l) => l.initBeforeBundle) } }
       : {}),
     ...(update ? { update } : {}),
+    ...(language ? { language } : {}),
   })
   const bodyFile = statePath(rollout, 'pr-body.md', branch)
   writeFileSync(bodyFile, body)
+  if (open) {
+    // #143: after a hand fix and a new verify, the screenshots, files and step results changed.
+    const edited = await exec('gh', ['pr', 'edit', open.url, '-R', repo, '--body-file', bodyFile], root)
+    if (edited.code !== 0) throw new Error(`gh pr edit failed, the body of ${open.url} is unchanged:\n${tail(edited.out)}`)
+    return { url: open.url, updated: true, files }
+  }
   const created = await exec('gh', ['pr', 'create', '-R', repo, '-H', branch, '-B', 'main', '-t', flow.title, '-F', bodyFile], root)
   const link = created.out.trim().split('\n').pop() ?? ''
   if (created.code !== 0 || !/^https:\/\/github\.com\//.test(link)) throw new Error(`gh pr create failed:\n${tail(created.out)}`)
-  return { url: link, files }
+  return { url: link, updated: false, files }
 }

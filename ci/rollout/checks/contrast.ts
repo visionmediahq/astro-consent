@@ -333,8 +333,12 @@ const RASTER = `((colours) => {
 // Finite animations (a Motion inView fade, not an infinite spinner) that are still running.
 const BUSY = `document.getAnimations().filter((a) => (a.playState === 'running' || a.playState === 'pending') && a.effect && Number.isFinite(a.effect.getComputedTiming().endTime))`
 const ANIMATION_TIMEOUT = 5000
-/** Until no finite animation runs, or the timeout: true when settled. */
-const SETTLED = `new Promise((done) => {
+/**
+ * Until no finite animation runs, or the timeout: true when settled. An infinite animation (a
+ * spinner) never counts, so it cannot hang a step. CSS and Web Animations only: a rAF-driven JS
+ * animation (GSAP) is invisible to `document.getAnimations()`. Shared with the screenshots (#21).
+ */
+export const SETTLED = `new Promise((done) => {
   const t0 = performance.now()
   const tick = () => { const busy = ${BUSY}.length > 0; if (!busy || performance.now() - t0 > ${ANIMATION_TIMEOUT}) done(!busy); else setTimeout(tick, 100) }
   tick()

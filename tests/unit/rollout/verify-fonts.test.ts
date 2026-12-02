@@ -116,6 +116,7 @@ function fake(o: { branch?: string; mainPkg?: string; mainLock?: string; diff?: 
     contrast: async () => (called.push('contrast'), []),
     shots: async () => (called.push('shots'), ['/tmp/x.png']),
     fonts: async (base, paths, opts) => (called.push(`fonts ${base} ${(opts?.widths ?? [360, 1280]).join(',')}`), paths.flatMap((p) => (opts?.widths ?? [360, 1280]).map((w) => okPage(p, w)))),
+    language: async () => [],
     daisyuiParts: () => [],
     close: async () => undefined,
     ...o.checks,
@@ -168,6 +169,7 @@ describe('verify on fonts-selfhost', () => {
       [7, 'screenshots', 'pass'],
       [8, 'fonts', 'pass'],
       [9, 'docker', 'pass'],
+      [10, 'language', 'skipped'],
     ])
     expect(r.pass).toBe(true)
     expect(f.calls.filter((c) => c.startsWith('git push'))).toEqual([`git push --force-with-lease=fonts-selfhost:${SHA} origin fonts-selfhost`])
@@ -314,8 +316,9 @@ describe('step 8 on consent-banner', () => {
       checks: { contrast: async (_b, paths) => rows(paths) },
     })
     const r = await verify(dir, report({ classification: 'notice', iframes: [], widgets: [] }), { deps: f.deps })
-    expect(steps(r).map((s) => s[1])).toEqual(['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'fonts', 'docker'])
-    expect(steps(r).filter((s) => s[2] === 'skipped')).toEqual([])
+    expect(steps(r).map((s) => s[1])).toEqual(['lockfile', 'build', 'requests', 'consent-paths', 'clip', 'contrast', 'screenshots', 'fonts', 'docker', 'language'])
+    // Step 10 runs on a site with English or German pages only (#156).
+    expect(steps(r).filter((s) => s[2] === 'skipped')).toEqual([[10, 'language', 'skipped']])
     expect(f.called).toContain('fonts http://127.0.0.1:4399 360,1280')
     expect(existsSync(join(dir, '.rollout/verify.json'))).toBe(true)
   })
@@ -413,9 +416,10 @@ describe('step 8 skips CMS admin shells', () => {
     const fonts: Checks['fonts'] = async (b, paths, opts) => (asked.push(paths), googleOn('/admin/')(b, paths, opts))
     const f = fake({ checks: { pages: async () => ['/', '/admin/', '/finns-inte-x'], fonts } })
     const r = await verify(dir, report(), { deps: f.deps })
-    expect(steps(r).slice(-2)).toEqual([
+    expect(steps(r).slice(-3)).toEqual([
       [8, 'fonts', 'pass'],
       [9, 'docker', 'pass'],
+      [10, 'language', 'skipped'],
     ])
     expect(asked).toEqual([
       ['/', '/finns-inte-x'],

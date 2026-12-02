@@ -69,6 +69,7 @@ function fake(o: { mainPkg?: string; mainLock?: string; diff?: string } = {}) {
   const ok = (path: string): RequestResult => ({ path, banner: true, banners: 1, blocked: [], errors: [], known: [], ok: true })
   const checks: Checks = {
     pages: async () => ['/', '/karta', '/karta-efter-widget', '/finns-inte-x'],
+    language: async () => [],
     daisyuiParts: () => [],
     // The demo report's embeds (detect found them there).
     embedPages: async () => ['/karta', '/karta-efter-widget'],
@@ -124,6 +125,7 @@ describe('verify on astro-consent-update', () => {
       [7, 'screenshots', 'pass'],
       [8, 'fonts', 'skipped'],
       [9, 'docker', 'pass'],
+      [10, 'language', 'skipped'],
     ])
     expect(f.calls.filter((c) => c.startsWith('git push'))).toEqual([`git push --force-with-lease=${BRANCH}:${SHA} origin ${BRANCH}`])
     expect(f.called).toContain(`docker ${BRANCH}`)

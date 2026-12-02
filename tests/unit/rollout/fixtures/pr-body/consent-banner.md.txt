@@ -13,7 +13,7 @@ Filer:
 
 1. Öppna https://kund.se i ett privat fönster: bannern visas längst ned.
 2. Klicka "Neka" och gå till en sida med externt innehåll: bara platshållare visas, inget innehåll laddas.
-3. Klicka "Visa Google Maps": innehållet laddas. Kryssa "Visa alltid innehåll från Google Maps" så laddas det direkt framöver.
+3. Klicka "Visa Google Maps": innehållet laddas. Ladda om sidan: platshållaren visas igen. Kryssa "Visa alltid innehåll från Google Maps" och klicka "Visa Google Maps": efter nästa omladdning laddas innehållet direkt.
 4. Klicka "Cookie-inställningar" i sidfoten: bannern öppnas igen.
 
 ## Kontroller

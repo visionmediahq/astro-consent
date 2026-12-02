@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
-import { detectStructure } from '../../../ci/rollout/detect/structure'
+import { detectStructure, languagePolicyOf, languagesOf, siteLangOf, siteLangsOf } from '../../../ci/rollout/detect/structure'
 import { diskSite, fixtureSite, globToRegExp, type SiteFiles } from '../../../ci/rollout/lib/site-files'
 
 const FIXTURES = join(import.meta.dirname, 'fixtures')
@@ -454,5 +454,67 @@ import Bottom from '../components/SiteFooter.astro'
     for (const site of ['site-1271984151', 'site-1218869363', 'site-1243511314', 'site-1286040212', 'site-1277834673', 'site-1243335919', 'site-1245311266']) {
       expect(detectStructure(pilot(site)).multiFooterPages, site).toEqual([])
     }
+  })
+})
+
+// #156: the languages a site publishes, by route, and each one's policy page.
+describe('languagesOf and languagePolicyOf (#156)', () => {
+  test('a language is a route /<code> or /<code>/…, sorted', () => {
+    expect(languagesOf(['/', '/en', '/de/kontakt'])).toEqual(['de', 'en'])
+    expect(languagesOf(['/', '/en/about'])).toEqual(['en'])
+    expect(languagesOf(['/', '/engelska'])).toEqual([])
+    expect(languagesOf(['/', '/EN/about', '/en'])).toEqual(['en'])
+    // Swedish folders are not another language; nor /it/ (#65).
+    expect(languagesOf(['/sv/om', '/sv-se', '/it/tjanster', '/om/oss'])).toEqual([])
+    expect(languagesOf(['/de-at/kontakt'])).toEqual(['de-at'])
+  })
+
+  // Review of #192: a region folder is its language; one the package has no text for is none.
+  test('siteLangOf: en-gb and de-at are en and de; other languages and Swedish are null', () => {
+    expect(siteLangOf('en')).toBe('en')
+    expect(siteLangOf('en-gb')).toBe('en')
+    expect(siteLangOf('DE-AT')).toBe('de')
+    expect(siteLangOf('fr')).toBeNull()
+    expect(siteLangOf('sv-se')).toBeNull()
+    expect(siteLangsOf(['de-at', 'en', 'en-gb', 'fr'])).toEqual(['de', 'en'])
+  })
+
+  test('the policy page of a language: the existing ranking over its own routes', () => {
+    expect(languagePolicyOf(['/gdpr', '/en/gdpr', '/en/privacy-policy'], 'en')).toBe('/en/gdpr')
+    expect(languagePolicyOf(['/gdpr', '/en/kontakt'], 'en')).toBeNull()
+    expect(languagePolicyOf(['/en/privacy'], 'de')).toBeNull()
+    expect(languagePolicyOf(['/en', '/en/about/privacy', '/en/cookies'], 'en')).toBe('/en/about/privacy')
+    // German pages use German words.
+    expect(languagePolicyOf(['/de/datenschutz', '/de/impressum', '/integritetspolicy'], 'de')).toBe('/de/datenschutz')
+    expect(languagePolicyOf(['/de/datenschutzerklaerung', '/de/cookies'], 'de')).toBe('/de/datenschutzerklaerung')
+    // Under a region folder too.
+    expect(languagePolicyOf(['/en-gb/privacy', '/gdpr'], 'en')).toBe('/en-gb/privacy')
+  })
+
+  test('detectStructure: a region folder gives its language a policy page; a [lang] route is listed', () => {
+    const page = '<main />\n'
+    const r = detectStructure(inline({ 'src/pages/index.astro': page, 'src/pages/en-gb/index.astro': page, 'src/pages/en-gb/privacy.astro': page }))
+    expect(r.languages).toEqual({ codes: ['en-gb'], policyPages: { en: '/en-gb/privacy' } })
+    expect(r.dynamicLangRoutes).toEqual([])
+    const d = detectStructure(inline({ 'src/pages/index.astro': page, 'src/pages/[lang]/index.astro': page, 'src/pages/[locale]/om.astro': page, 'src/pages/blogg/[slug].astro': page }))
+    expect(d.dynamicLangRoutes).toEqual(['/[lang]', '/[locale]/om'])
+  })
+
+  test('detectStructure: languages and policy pages from the pages; policyPage still prefers the Swedish route', () => {
+    const page = '<main />\n'
+    const r = detectStructure(
+      inline({
+        'src/pages/index.astro': page,
+        'src/pages/gdpr.astro': page,
+        'src/pages/en/index.astro': page,
+        'src/pages/en/gdpr.astro': page,
+        'src/pages/en/privacy-policy.astro': page,
+        'src/pages/de.astro': page,
+        'src/pages/_drafts/fr/index.astro': page,
+      }),
+    )
+    expect(r.policyPage).toBe('/gdpr')
+    expect(r.languages).toEqual({ codes: ['de', 'en'], policyPages: { en: '/en/gdpr' } })
+    expect(detectStructure(inline({ 'src/pages/index.astro': page })).languages).toEqual({ codes: [], policyPages: {} })
   })
 })

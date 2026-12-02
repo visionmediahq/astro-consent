@@ -9,6 +9,7 @@ import type { SiteFiles } from '../lib/site-files'
 import type { Report, WirePlan } from '../types'
 import { wireConfig } from './config'
 import { wireCss } from './css'
+import { wireDaisyui } from './daisyui'
 import { wireEmbeds } from './embeds'
 import { applyEdits, Planner, refuseNeedsHuman } from './engine'
 import { wireLayout } from './layout'
@@ -28,7 +29,7 @@ export const COMMIT_MESSAGE = 'feat: samtyckesbanner (astro-consent)'
 export function planWire(files: SiteFiles, report: Report): WirePlan {
   const planner = new Planner(files)
   if (refuseNeedsHuman(planner, report)) return planner.result()
-  for (const part of [wireConfig, wireCss, wireLayout, wireLinks, wirePrivacy, wireEmbeds, wireWidgets]) part(planner, report)
+  for (const part of [wireConfig, wireCss, wireDaisyui, wireLayout, wireLinks, wirePrivacy, wireEmbeds, wireWidgets]) part(planner, report)
   return planner.result()
 }
 

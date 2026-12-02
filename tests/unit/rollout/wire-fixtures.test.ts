@@ -8,7 +8,7 @@ import { dirname, join, relative, sep } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 import { detect } from '../../../ci/rollout/detect'
 import { fixtureSite, type SiteFiles } from '../../../ci/rollout/lib/site-files'
-import { parseWireArgs, runDetect, runWire } from '../../../ci/rollout/run'
+import { parseLangArgs, parseWireArgs, runDetect, runLang, runWire } from '../../../ci/rollout/run'
 import type { Report, WirePlan } from '../../../ci/rollout/types'
 import { diffLock } from '../../../ci/rollout/lib/lockfile'
 import { applyEdits } from '../../../ci/rollout/wire/engine'
@@ -548,5 +548,196 @@ describe('run.ts wire', () => {
   test('without .rollout/report.json: an error that says to run detect first', async () => {
     const dir = checkout('site-1218869363')
     await expect(runWire(dir, { sentry: false, dryRun: true })).rejects.toThrow(/run detect first/)
+  })
+})
+
+// #101: a daisyUI list without the banner's parts is no longer needs-human; planWire adds them.
+describe('daisyUI include list without the banner parts (#101)', () => {
+  const site = 'site-1218869363'
+  const css = 'src/styles/global.css'
+  const before = fixtureSite(join(FIXTURES, site, 'before'))
+  const withPlugin = (plugin: string): SiteFiles => overlay(before, { [css]: before.read(css).replace('@plugin "daisyui";', plugin) })
+
+  test('detect gives no reason, and the plan adds the parts next to the rest of the wiring', () => {
+    const files = withPlugin('@plugin "daisyui" {\n  include: button, properties;\n}')
+    const { report, plan } = planFor(site, 'before', files)
+    expect(report.reasons).toEqual([])
+    const ok = okPlan(plan)
+    const out = applyEdits(files.read(css), ok.edits.filter((e) => e.file === css))
+    const parts = report.services.length > 0 ? 'card, toggle, badge, link, checkbox' : 'card, toggle, badge, link'
+    expect(out).toContain(`@plugin "daisyui" {\n  include: button, properties, ${parts};\n}`)
+    expect(out).toContain('@source "')
+  })
+
+  test('a page of its own with .btn while button is excluded: needs-human, naming .btn', () => {
+    const { report, plan } = planFor(site, 'before', withPlugin('@plugin "daisyui" { exclude: button; }'))
+    expect(report.reasons).toEqual([
+      'daisyui include/exclude leaves out button, which the banner uses: add them to the @plugin "daisyui" list (the site uses .btn itself, which daisyUI would restyle: scope it to the banner instead)',
+    ])
+    expect(plan.ok).toBe(false)
+  })
+})
+
+// ── #156: a multilingual site ───────────────────────────────────────────────────────────────
+
+const ML = 'site-1218869363'
+const mlBefore = treeOf(join(FIXTURES, ML, 'before'))
+const mlExpected = expectedTree(ML)
+/** The pilot with English pages: the layout takes a lang prop and passes it to the footer; the footer declares it too (or not). */
+function multilingual(tree: Map<string, string>, footerLang = true): Record<string, string> {
+  const base = tree
+    .get('src/layouts/Base.astro')!
+    .replace('const { title, description, canonical, ogImage, ogType, schema } = Astro.props', "const { title, description, canonical, ogImage, ogType, schema, lang = 'sv' } = Astro.props")
+    .replace('<html lang="sv">', '<html lang={lang}>')
+    .replace('<Footer />', '<Footer lang={lang} />')
+  const footer = tree.get('src/components/Footer.astro')!
+  return {
+    'src/layouts/Base.astro': base,
+    'src/components/Footer.astro': footerLang ? footer.replace('const hours = getHoursState();', "const { lang = 'sv' } = Astro.props;\nconst hours = getHoursState();") : footer,
+    'src/pages/en/index.astro': "---\nimport Base from '../../layouts/Base.astro';\n---\n<Base title=\"Home\" description=\"x\" canonical=\"https://site-1218869363.se/en/\" lang=\"en\">\n  <h1>Welcome</h1>\n</Base>\n",
+    'src/pages/en/privacy.astro': "---\nimport Base from '../../layouts/Base.astro';\n---\n<Base title=\"Privacy\" description=\"x\" canonical=\"https://site-1218869363.se/en/privacy/\" lang=\"en\">\n  <h1>Privacy</h1>\n</Base>\n",
+  }
+}
+
+describe('run.ts wire on a multilingual site (#156)', () => {
+  test('the banner and PrivacyLinks get lang={lang}, privacy.json policy_urls.en, the Swedish-only map nothing', async () => {
+    const dir = checkout(ML, multilingual(mlBefore))
+    const report = runDetect(dir, [`${ML}.se`])
+    expect(report.languages).toEqual({ codes: ['en'], astroI18n: false, policyPages: { en: '/en/privacy' } })
+    const tree = diskTree(dir)
+    const { code, output } = await runWire(dir, { sentry: false, dryRun: true, fonts: false })
+    expect(code).toBe(0)
+    expect(output).toContain('+    <ConsentBanner lang={lang} />')
+    expect(output).toMatch(/\+\s*<PrivacyLinks class="text-neutral-content mt-2" lang=\{lang\} \/>/)
+    expect(output).toContain('+  "policy_urls": { "en": "https://site-1218869363.se/en/privacy" }')
+    expect(output).not.toMatch(/ConsentEmbed[^\n]*lang=/)
+    expect(diskTree(dir)).toEqual(tree)
+  })
+
+  test('applied: the same text on disk, in the banner commit', async () => {
+    const dir = checkout(ML, multilingual(mlBefore))
+    runDetect(dir, [`${ML}.se`])
+    const { code } = await runWire(dir, { sentry: false, dryRun: false, fonts: false, install: () => {}, openPrs: async () => [] })
+    expect(code).toBe(0)
+    expect(readFileSync(join(dir, 'src/layouts/Base.astro'), 'utf8')).toContain('<ConsentBanner lang={lang} />')
+    expect(JSON.parse(readFileSync(join(dir, 'src/data/privacy.json'), 'utf8')).policy_urls).toEqual({ en: 'https://site-1218869363.se/en/privacy' })
+    expect(git(dir, 'rev-list', '--count', 'origin/main..HEAD')).toBe('1')
+  })
+
+  test('a footer rendered on both trees without lang: wire is refused (exit 3), nothing written', async () => {
+    const dir = checkout(ML, multilingual(mlBefore, false))
+    runDetect(dir, [`${ML}.se`])
+    const { code, output } = await runWire(dir, { sentry: false, dryRun: true, fonts: false })
+    expect(code).toBe(3)
+    expect(output).toContain('src/components/Footer.astro: <PrivacyLinks> is rendered on Swedish and en pages and the file has no lang variable or prop to pass (needs a human)')
+    expect(output).not.toContain('+++')
+  })
+})
+
+// ── run.ts lang (#156): a site whose banner is live ─────────────────────────────────────────
+
+const PKG = '@visionmediahq/astro-consent'
+const langSpec = (v: string) => `github:visionmediahq/astro-consent#semver:^${v}`
+/** The pilot's package files with astro-consent at `version` (the pilot's own lockfile otherwise). */
+function withPackage(version: string): Record<string, string> {
+  const pkg = JSON.parse(mlBefore.get('package.json')!) as { dependencies: Record<string, string> }
+  pkg.dependencies[PKG] = langSpec(version)
+  const lock = JSON.parse(mlBefore.get('package-lock.json')!) as { packages: Record<string, { dependencies?: Record<string, string> } & Record<string, unknown>> }
+  lock.packages[''] = { ...lock.packages[''], dependencies: { ...lock.packages['']?.dependencies, [PKG]: langSpec(version) } }
+  lock.packages[`node_modules/${PKG}`] = { version, resolved: `git+ssh://git@github.com/visionmediahq/astro-consent.git#${version.replaceAll('.', '').padEnd(40, 'a')}`, license: 'MIT' }
+  return { 'package.json': `${JSON.stringify(pkg, null, 2)}\n`, 'package-lock.json': `${JSON.stringify(lock, null, 2)}\n` }
+}
+/** A live, wired site (the pilot's expected tree, Sentry self-hosted) with English pages, on astro-consent `version`. */
+function liveMultilingual(version = '1.1.2', over: Record<string, string> = {}): string {
+  const base = mlExpected.get('src/layouts/Base.astro')!.replace('https://cdn.jsdelivr.net/npm/@sentry/browser@8/build/bundle.min.js', '/js/sentry-8.55.2.min.js')
+  const wired = new Map([...mlBefore, ...mlExpected, ['src/layouts/Base.astro', base]])
+  return checkout(ML, { ...Object.fromEntries(mlExpected), ...multilingual(wired), ...withPackage(version), ...over })
+}
+const installTo = (version: string) => (dir: string, spec: string) => {
+  expect(spec).toBe(langSpec(version))
+  for (const [p, text] of Object.entries(withPackage(version))) writeFileSync(join(dir, p), text)
+}
+
+describe('run.ts lang (#156)', { timeout: 30_000 }, () => {
+  test('parseLangArgs: a dir and an optional --dry-run', () => {
+    expect(parseLangArgs(['site'])).toEqual({ dir: 'site', dryRun: false })
+    expect(parseLangArgs(['--dry-run', 'site'])).toEqual({ dir: 'site', dryRun: true })
+    expect(() => parseLangArgs([])).toThrow(/usage: tsx ci\/rollout\/run\.ts lang <site dir> \[--dry-run\]/)
+    expect(() => parseLangArgs(['a', 'b'])).toThrow(/one site dir only/)
+  })
+
+  test('--dry-run on a site without another language: exit 3 with the refusal, nothing written', async () => {
+    const dir = checkout(ML, { ...Object.fromEntries(mlExpected), ...withPackage('1.1.2') })
+    runDetect(dir, [`${ML}.se`])
+    const { code, output } = await runLang(dir, { dryRun: true, release: '1.1.4' })
+    expect(code).toBe(3)
+    expect(output).toContain('lang: refused, nothing would be written')
+    expect(output).toContain('no pages in English or German (/en, /de): the banner stays Swedish everywhere, nothing to wire')
+  })
+
+  test('--dry-run on a site with English: the planned diff and the install, nothing written', async () => {
+    const dir = liveMultilingual()
+    runDetect(dir, [`${ML}.se`])
+    const tree = diskTree(dir)
+    const { code, output } = await runLang(dir, { dryRun: true, release: '1.1.4' })
+    expect(code).toBe(0)
+    expect(output).toContain('lang: en')
+    expect(output).toContain(`install: ${PKG} 1.1.2 → ^1.1.4`)
+    expect(output).toContain('+    <ConsentBanner lang={lang} />')
+    expect(output).toContain('+  "policy_urls": { "en": "https://site-1218869363.se/en/privacy" }')
+    expect(diskTree(dir)).toEqual(tree)
+    expect(git(dir, 'branch', '--show-current')).toBe('main')
+  })
+
+  test('one commit on site-language from origin/main: the tags, privacy.json and the package files', async () => {
+    const dir = liveMultilingual()
+    runDetect(dir, [`${ML}.se`])
+    const { code, output } = await runLang(dir, { dryRun: false, release: '1.1.4', install: installTo('1.1.4'), openPrs: async () => [] })
+    expect(output).toContain('committed on site-language')
+    expect(code).toBe(0)
+    expect(git(dir, 'branch', '--show-current')).toBe('site-language')
+    expect(git(dir, 'log', '-1', '--format=%s')).toBe('feat: samtyckesbannern på sajtens språk (astro-consent)')
+    expect(git(dir, 'diff', '--name-only', 'origin/main...HEAD').split('\n')).toEqual([
+      'package-lock.json',
+      'package.json',
+      'src/components/Footer.astro',
+      'src/data/privacy.json',
+      'src/layouts/Base.astro',
+    ])
+    expect(git(dir, 'status', '--porcelain', '--untracked-files=all')).toBe('')
+  })
+
+  test('main already on the release: no install, the edits alone; nothing left to do: refused', async () => {
+    const dir = liveMultilingual('1.1.4')
+    runDetect(dir, [`${ML}.se`])
+    const install = () => {
+      throw new Error('no install expected')
+    }
+    const { code, output } = await runLang(dir, { dryRun: false, release: '1.1.4', install, openPrs: async () => [] })
+    expect(code).toBe(0)
+    expect(output).toContain(`install: none (${PKG} 1.1.4 on main)`)
+    expect(git(dir, 'diff', '--name-only', 'origin/main...HEAD').split('\n')).not.toContain('package.json')
+    git(dir, 'switch', '-q', 'main')
+    git(dir, 'merge', '-q', '--ff-only', 'site-language')
+    git(dir, 'push', '-q', 'origin', 'main')
+    git(dir, 'branch', '-q', '-D', 'site-language')
+    runDetect(dir, [`${ML}.se`])
+    const again = await runLang(dir, { dryRun: true, release: '1.1.4' })
+    expect(again.code).toBe(3)
+    expect(again.output).toContain('nothing to do: every tag has its language and astro-consent is on 1.1.4')
+  })
+
+  test('refused (exit 3) without the package on main, and while another flow has an open PR', async () => {
+    const bare = checkout(ML, multilingual(mlBefore))
+    runDetect(bare, [`${ML}.se`])
+    const r = await runLang(bare, { dryRun: true, release: '1.1.4' })
+    expect(r.code).toBe(3)
+    expect(r.output).toContain(`${PKG} is not installed: the banner is not live (run.ts wire wires the languages with the banner)`)
+    const dir = liveMultilingual()
+    runDetect(dir, [`${ML}.se`])
+    const open = await runLang(dir, { dryRun: false, release: '1.1.4', install: installTo('1.1.4'), openPrs: async (_r, b) => (b === 'astro-consent-update' ? ['https://github.com/visionmediahq/x/pull/3'] : []) })
+    expect(open.code).toBe(3)
+    expect(open.output).toContain('open astro-consent-update PR https://github.com/visionmediahq/x/pull/3')
+    expect(git(dir, 'branch', '--show-current')).toBe('main')
   })
 })

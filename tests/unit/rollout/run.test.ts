@@ -206,6 +206,19 @@ describe('stored reports', () => {
     expect(summary({ ...report, classification: 'notice', services: [] }).split('\n')[0]).toBe('k (k.se): notice')
   })
 
+  // #156: the languages line, only for a site with another language.
+  test("the summary names the site's other languages, Astro i18n and each language's policy page", () => {
+    const report = { site: 'k', domains: ['k.se'], classification: 'notice', services: [], astro: { major: 6, output: 'static' }, config: { path: 'astro.config.mjs' }, iframes: [], footers: [], policyPage: '/gdpr', trackers: [], banners: [], reasons: [] } as unknown as Report
+    expect(summary(report)).not.toContain('languages')
+    expect(summary({ ...report, languages: { codes: [], astroI18n: false, policyPages: {} } })).not.toContain('languages')
+    expect(summary({ ...report, languages: { codes: ['de', 'en'], astroI18n: false, policyPages: { en: '/en/gdpr' } } }).split('\n')[3]).toBe(
+      '  languages: de, en; policy page de none, en /en/gdpr',
+    )
+    expect(summary({ ...report, languages: { codes: ['en', 'fr'], astroI18n: true, policyPages: {} } }).split('\n')[3]).toBe(
+      '  languages: en, fr (Astro i18n); policy page en none',
+    )
+  })
+
   test('the summary ends with the Google Fonts status and its reasons, when the report has one', () => {
     const report = { site: 'k', domains: ['k.se'], classification: 'notice', services: [], astro: { major: 6, output: 'static' }, config: { path: 'astro.config.mjs' }, iframes: [], footers: [], policyPage: null, trackers: [], banners: [], reasons: [] } as unknown as Report
     expect(summary(report)).not.toContain('google fonts')

@@ -67,13 +67,18 @@ describe('diffLock', () => {
     expect(d.unknown).toEqual([expect.stringContaining('node_modules/zod-validation-error')])
   })
 
-  test('a lightningcss- package that is not a platform build is unknown', () => {
+  test('a lightningcss- package that is not a platform build does not inherit the lightningcss rule', () => {
     const d = diffLock(
-      v3({ 'node_modules/lightningcss-loader': entry('2.0.0', { dev: true }) }),
-      v3({ 'node_modules/lightningcss-loader': entry('2.0.0') }),
+      v3({ 'node_modules/lightningcss-loader': entry('2.0.0', { dev: true }), 'node_modules/lightningcss-linux-x64-gnu': entry('1.30.2', { dev: true }) }),
+      v3({ 'node_modules/lightningcss-loader': entry('2.0.0'), 'node_modules/lightningcss-linux-x64-gnu': entry('1.30.2') }),
       PKG,
     )
-    expect(d.unknown).toEqual([expect.stringContaining('node_modules/lightningcss-loader')])
+    // The rule's own note for the platform build; the loader only gets the generic flag resync (#105).
+    expect(d.allowed).toEqual([
+      'node_modules/lightningcss-linux-x64-gnu: dev flag removed',
+      'node_modules/lightningcss-loader: flags resynced by npm (dev: true → none; version and resolved unchanged)',
+    ])
+    expect(d.unknown).toEqual([])
   })
 
   test('removing the astro-consent entry is unknown', () => {
@@ -98,9 +103,76 @@ describe('diffLock', () => {
     expect(d.allowed).toHaveLength(2)
   })
 
-  test('another package losing dev: true is unknown', () => {
-    const d = diffLock(v3({ 'node_modules/vite': entry('7.0.0', { dev: true }) }), v3({ 'node_modules/vite': entry('7.0.0') }), PKG)
-    expect(d.unknown).toEqual([expect.stringContaining('node_modules/vite')])
+  test('another package losing dev: true along with a new version is unknown', () => {
+    const d = diffLock(v3({ 'node_modules/vite': entry('7.0.0', { dev: true }) }), v3({ 'node_modules/vite': entry('7.0.1') }), PKG)
+    expect(d.unknown).toEqual(['node_modules/vite: 7.0.0 → 7.0.1; dev, integrity, resolved, version changed'])
+  })
+
+  // #105: npm resyncing a stale lockfile. sharp is a devDependency, astro (a dependency) pulls it in
+  // too, so `npm install` drops `dev: true` from sharp's platform builds (site 1235561529: 24 of them).
+  test('#105: dev/optional/devOptional flags resynced on entries whose version and resolved are unchanged are allowed', () => {
+    const sharp = (os: string, flags: Record<string, unknown>) => ({
+      version: '0.34.5',
+      resolved: `https://registry.npmjs.org/@img/sharp-${os}/-/sharp-${os}-0.34.5.tgz`,
+      integrity: `sha512-${os}`,
+      cpu: ['x64'],
+      ...flags,
+    })
+    const main = v3({
+      '': { name: 'kund', dependencies: { astro: '^6.1.6' }, devDependencies: { sharp: '^0.34.5' } },
+      'node_modules/astro': entry('6.1.6', { optionalDependencies: { sharp: '^0.34.0' } }),
+      'node_modules/sharp': entry('0.34.5', { dev: true }),
+      'node_modules/@img/sharp-linux-x64': sharp('linux-x64', { dev: true, optional: true }),
+      'node_modules/@img/sharp-darwin-arm64': sharp('darwin-arm64', { dev: true, optional: true }),
+      'node_modules/@img/sharp-win32-x64': sharp('win32-x64', { optional: true }),
+      'node_modules/@img/sharp-wasm32': sharp('wasm32', {}),
+    })
+    const branch = v3({
+      '': { name: 'kund', dependencies: { astro: '^6.1.6', [PKG]: 'github:visionmediahq/astro-consent#semver:^1.3.0' }, devDependencies: { sharp: '^0.34.5' } },
+      'node_modules/astro': entry('6.1.6', { optionalDependencies: { sharp: '^0.34.0' } }),
+      [`node_modules/${PKG}`]: { version: '1.3.0', resolved: 'git+ssh://git@github.com/visionmediahq/astro-consent.git#abc' },
+      'node_modules/sharp': entry('0.34.5', { devOptional: true }),
+      'node_modules/@img/sharp-linux-x64': sharp('linux-x64', { optional: true }),
+      'node_modules/@img/sharp-darwin-arm64': sharp('darwin-arm64', { optional: true }),
+      'node_modules/@img/sharp-win32-x64': sharp('win32-x64', { devOptional: true }),
+      'node_modules/@img/sharp-wasm32': sharp('wasm32', { optional: true }),
+    })
+    const d = diffLock(main, branch, PKG)
+    expect(d.unknown).toEqual([])
+    expect(d.allowed).toEqual(
+      expect.arrayContaining([
+        'node_modules/sharp: flags resynced by npm (dev: true → none, devOptional: none → true; version and resolved unchanged)',
+        'node_modules/@img/sharp-linux-x64: flags resynced by npm (dev: true → none; version and resolved unchanged)',
+        'node_modules/@img/sharp-win32-x64: flags resynced by npm (devOptional: none → true, optional: true → none; version and resolved unchanged)',
+        'node_modules/@img/sharp-wasm32: flags resynced by npm (optional: none → true; version and resolved unchanged)',
+      ]),
+    )
+  })
+
+  test('#105: a flag change with anything else changed is unknown: version, resolved, integrity or another field', () => {
+    const was = entry('0.34.5', { dev: true })
+    for (const [now, why] of [
+      [entry('0.34.4'), 'dev, integrity, resolved, version changed'],
+      [{ ...entry('0.34.5'), resolved: 'https://registry.example.com/x-0.34.5.tgz' }, 'dev, resolved changed'],
+      [{ ...entry('0.34.5'), integrity: 'sha512-other' }, 'dev, integrity changed'],
+      [entry('0.34.5', { peer: true }), 'dev, peer changed'],
+      [entry('0.34.5', { dependencies: { a: '^1.0.0' } }), 'dependencies, dev changed'],
+    ] as const) {
+      const d = diffLock(v3({ 'node_modules/sharp': was }), v3({ 'node_modules/sharp': now }), PKG)
+      expect(d.allowed).toEqual([])
+      expect(d.unknown).toEqual([expect.stringMatching(new RegExp(`^node_modules/sharp: .*${why}$`))])
+    }
+  })
+
+  test('#105: a flag that is not a boolean true is not a flag resync', () => {
+    const d = diffLock(v3({ 'node_modules/sharp': entry('0.34.5', { dev: true }) }), v3({ 'node_modules/sharp': entry('0.34.5', { dev: 'yes' }) }), PKG)
+    expect(d.unknown).toEqual(['node_modules/sharp: dev changed'])
+  })
+
+  test('#105: an entry added or removed is still unknown, flags or not', () => {
+    const d = diffLock(v3({ 'node_modules/a': entry('1.0.0', { optional: true }) }), v3({ 'node_modules/b': entry('1.0.0', { optional: true }) }), PKG)
+    expect(d.allowed).toEqual([])
+    expect(d.unknown).toEqual(['node_modules/a: removed 1.0.0', 'node_modules/b: added 1.0.0'])
   })
 
   test('a new unrelated package is unknown; a removed package is unknown', () => {

@@ -4,13 +4,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { rememberCandidates, rememberOk, type RememberCounts } from '../../../ci/rollout/checks/consent-paths'
+import { rememberCandidates, rememberOk, type RememberCounts, visaOk, type VisaCounts } from '../../../ci/rollout/checks/consent-paths'
 import { diffRootStyles } from '../../../ci/rollout/checks/root-styles'
 import { type BgImage, contrastRows, coversBackground, formatContrast, gradientStops, measureContrast, pendingColours, type RawContrast, type RawVeil, veilColours } from '../../../ci/rollout/checks/contrast'
 import { compareEmbedHeights, type EmbedBox } from '../../../ci/rollout/checks/embed-size'
 import { extractLinks, listPages, MISSING_PREFIX } from '../../../ci/rollout/checks/pages'
 import { blockUmami, freshPage, isBlocked, isSentryEntry, isUmamiUrl, notRequested, umamiScriptSrcs } from '../../../ci/rollout/checks/requests'
 import { type Rgb, wcagContrast } from '../../../ci/rollout/lib/colour'
+import { firstLanguagePages, fragmentsIn, languagePages, swedishFragments, swedishServiceFragments } from '../../../ci/rollout/checks/language'
+import { TEXTS } from '../../../src/text/index'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -1114,11 +1116,17 @@ describe('root styles (a client site: daisyUI added where main had none)', () =>
 })
 
 describe('consent paths: Visa alltid pairing', () => {
-  it('tries every other page from the next one, then a reload of the page itself', () => {
-    expect(rememberCandidates(['/a', '/b', '/c'], 0)).toEqual(['/b', '/c', '/a'])
-    expect(rememberCandidates(['/a', '/b', '/c'], 1)).toEqual(['/c', '/a', '/b'])
-    expect(rememberCandidates(['/a', '/b', '/c'], 2)).toEqual(['/a', '/b', '/c'])
-    expect(rememberCandidates(['/a'], 0)).toEqual(['/a'])
+  const all = () => true
+  it('tries every other page that has the service from the next one, then a reload of the page itself', () => {
+    expect(rememberCandidates(['/a', '/b', '/c'], 0, all)).toEqual(['/b', '/c', '/a'])
+    expect(rememberCandidates(['/a', '/b', '/c'], 1, all)).toEqual(['/c', '/a', '/b'])
+    expect(rememberCandidates(['/a', '/b', '/c'], 2, all)).toEqual(['/a', '/b', '/c'])
+    expect(rememberCandidates(['/a'], 0, all)).toEqual(['/a'])
+  })
+  it('#30: pages known not to have the service are never opened; on one page only, straight to the reload', () => {
+    const has = (p: string) => p === '/c'
+    expect(rememberCandidates(['/a', '/b', '/c', '/d'], 0, has)).toEqual(['/c', '/a'])
+    expect(rememberCandidates(['/a', '/b', '/c', '/d'], 2, has)).toEqual(['/c'])
   })
 
   const counts = (c: Partial<RememberCounts> = {}): RememberCounts => ({ clicked: true, same: 2, sameActive: 2, other: 1, otherActive: 0, banner: false, ...c })
@@ -1134,5 +1142,106 @@ describe('consent paths: Visa alltid pairing', () => {
     expect(rememberOk(counts({ same: 0, sameActive: 0 }))).toBe(false)
     expect(rememberOk(counts({ clicked: false }))).toBe(false)
     expect(rememberOk(counts({ banner: true }))).toBe(false)
+  })
+})
+
+describe('consent paths: one-off Visa (#29)', () => {
+  const counts = (c: Partial<VisaCounts> = {}): VisaCounts => ({
+    declined: true, before: 0, clicked: true, widget: false, own: 1, active: 1, activeIframes: 1, pageIframes: 1,
+    foreign: 0, reloaded: 0, afterReload: 0, visible: true, ...c,
+  })
+  it('passes when the clicked iframe embed is the only active embed and the only iframe', () => {
+    expect(visaOk(counts())).toBe(true)
+  })
+  it('fails when a second iframe of the service appears without data-active (in another embed or outside one)', () => {
+    expect(visaOk(counts({ pageIframes: 2 }))).toBe(false)
+  })
+  it('a widget may add iframes of its own: the page count is not asserted for it', () => {
+    expect(visaOk(counts({ widget: true, own: 0, activeIframes: 0, pageIframes: 2 }))).toBe(true)
+  })
+  it('fails on the existing conditions', () => {
+    for (const c of [{ declined: false }, { before: 1 }, { clicked: false }, { own: 2 }, { active: 2 }, { foreign: 1 }, { reloaded: 1 }, { afterReload: 1 }, { visible: false }] as Partial<VisaCounts>[])
+      expect(visaOk(counts(c)), JSON.stringify(c)).toBe(false)
+  })
+})
+
+// #156: the language check's pure parts. The browser part runs only in checks.demo.ts.
+describe('language (#156)', () => {
+  it('swedishFragments: every sv.json string, cut at its {placeholders} and trimmed', () => {
+    const f = swedishFragments(TEXTS.sv)
+    expect(f).toContain('Acceptera alla')
+    expect(f).toContain('Neka')
+    expect(f).toContain('Visa alltid innehåll från')
+    expect(f).toContain('kan inte visas.')
+    // "Visa " of "Visa {name}" is a word that English shares (a Visa card): a cut piece needs 5 characters.
+    expect(f).not.toContain('Visa')
+    expect(f).not.toContain('Visa ')
+    expect(f).not.toContain('OK')
+    expect(f).not.toContain('')
+    expect(new Set(f).size).toBe(f.length)
+  })
+
+  it('swedishFragments: a fragment the page language also has is no evidence (German "Statistik")', () => {
+    expect(TEXTS.de.categories.statistics.label).toBe('Statistik')
+    expect(swedishFragments(TEXTS.sv)).toContain('Statistik')
+    expect(swedishFragments(TEXTS.sv, TEXTS.de)).not.toContain('Statistik')
+    expect(swedishFragments(TEXTS.sv, TEXTS.de)).toContain('Acceptera alla')
+    // No string of the English or German text is reported on its own page.
+    for (const lang of ['en', 'de'] as const) {
+      const own = JSON.stringify(TEXTS[lang])
+      expect(swedishFragments(TEXTS.sv, TEXTS[lang]).filter((x) => own.includes(x))).toEqual([])
+    }
+  })
+
+  it('fragmentsIn: the fragments found in any of the texts, in fragment order', () => {
+    const f = swedishFragments(TEXTS.sv, TEXTS.en)
+    expect(fragmentsIn(['Your choice\nAccept all\nDecline', 'Show Google Maps\nAlways show content from Google Maps'], f)).toEqual([])
+    expect(fragmentsIn(['Ditt val\nAcceptera alla\nNeka'], f)).toEqual(expect.arrayContaining(['Acceptera alla', 'Neka']))
+    // A mixed page: English banner, Swedish placeholder.
+    expect(fragmentsIn(['Accept all', 'Visa alltid innehåll från Google Maps'], f)).toEqual(['Visa alltid innehåll från'])
+  })
+
+  it('languagePages: per language, the first five pages under /<lang> plus every one with an embed; unsupported codes left out', () => {
+    const paths = ['/', '/om', '/en/', '/en/a', '/en/b', '/en/c', '/en/d', '/en/e', '/en/map', '/de', '/de/kontakt', '/fr/', '/engelska', '/finns-inte-x']
+    expect(languagePages(paths, ['/karta', '/en/map', '/de/kontakt'], ['de', 'en', 'fr'])).toEqual([
+      { path: '/de', lang: 'de' },
+      { path: '/de/kontakt', lang: 'de' },
+      { path: '/en/', lang: 'en' },
+      { path: '/en/a', lang: 'en' },
+      { path: '/en/b', lang: 'en' },
+      { path: '/en/c', lang: 'en' },
+      { path: '/en/d', lang: 'en' },
+      { path: '/en/map', lang: 'en' },
+    ])
+    expect(languagePages(paths, [], [])).toEqual([])
+    expect(languagePages(['/', '/fr/x'], [], ['fr'])).toEqual([])
+  })
+
+  // Review of #192: names and descriptions come from services.ts, not sv.json.
+  it('swedishServiceFragments: each Swedish service name that differs, and every description_sv', () => {
+    const en = swedishServiceFragments('en')
+    expect(en).toContain('Google Kalender')
+    expect(en).toContain('Meta-pixel')
+    expect(en).toContain('Kartor från Google.')
+    expect(en).not.toContain('Google Maps')
+    // German shares "Google Kalender", so it is no evidence on a German page.
+    const de = swedishServiceFragments('de')
+    expect(de).not.toContain('Google Kalender')
+    expect(de).toContain('Kalendrar från Google.')
+  })
+
+  it('a region folder is its language: /en-gb/ pages are read as English', () => {
+    expect(languagePages(['/', '/en-gb/', '/en-gb/karta'], [], ['en-gb'])).toEqual([
+      { path: '/en-gb/', lang: 'en' },
+      { path: '/en-gb/karta', lang: 'en' },
+    ])
+    expect(firstLanguagePages(['/', '/en-gb/x'], ['en-gb'])).toEqual(['/en-gb/x'])
+  })
+
+  it('firstLanguagePages: the first page of each language, for clip; the first with an embed, for consent-paths', () => {
+    const paths = ['/', '/de/x', '/en/', '/en/map', '/de/karte']
+    expect(firstLanguagePages(paths, ['de', 'en'])).toEqual(['/de/x', '/en/'])
+    expect(firstLanguagePages(['/en/map', '/de/karte'], ['de', 'en'])).toEqual(['/de/karte', '/en/map'])
+    expect(firstLanguagePages(['/'], ['en'])).toEqual([])
   })
 })
