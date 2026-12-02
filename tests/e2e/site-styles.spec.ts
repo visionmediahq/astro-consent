@@ -79,6 +79,26 @@ test.describe('site styles', () => {
     }
   })
 
+  // #161: a site whose theme gives h1/h2 a display font (Fraunces, in the pre-QA report) drew the banner's
+  // title in it. The title is a label, not a section of the page: no heading, and the body's font.
+  for (const [mode, url] of [['consent', '/'], ['notice', 'http://localhost:4322/']] as const) {
+    test(`the ${mode} banner adds no heading to the page and its title keeps the body font under a site's heading font`, async ({ page, context }) => {
+      await stub(context)
+      await page.goto(url)
+      await expect(banner(page)).toBeVisible()
+      await page.addStyleTag({ content: '@layer base { h1, h2, h3, h4 { font-family: Georgia, serif; font-size: 2.5rem; letter-spacing: 0.1em } }' })
+      await expect(banner(page).locator('h1, h2, h3, h4, h5, h6, [role="heading"]')).toHaveCount(0)
+      const fonts = await banner(page).evaluate((el) => {
+        const title = el.querySelector('[data-consent-title]')!
+        const style = getComputedStyle(title)
+        return { title: style.fontFamily, size: style.fontSize, body: getComputedStyle(document.body).fontFamily, weight: style.fontWeight }
+      })
+      expect(fonts.title).toBe(fonts.body)
+      expect(fonts.size).toBe('16px')
+      expect(Number(fonts.weight)).toBeGreaterThanOrEqual(600)
+    })
+  }
+
   test("a client site's focused skip link at z-index 100 stays above the banner", async ({ page, context }) => {
     await stub(context)
     await page.setViewportSize({ width: 360, height: 640 })

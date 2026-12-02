@@ -1,0 +1,13 @@
+---
+import ConsentEmbed from '@visionmediahq/astro-consent/components/ConsentEmbed.astro'
+import Base from '../layouts/Base.astro'
+export const prerender = true
+---
+
+<Base title="Storlek">
+  <h1 class="text-2xl font-bold">Karta med egen höjd</h1>
+  <div class="mt-4">
+    <!-- #16: the site sizes the box per breakpoint, no wrapper. -->
+    <ConsentEmbed id="sized" service="google-maps" src="https://www.google.com/maps/embed?pb=demo-sized" title="Karta" class="h-80 md:h-[420px]" />
+  </div>
+</Base>

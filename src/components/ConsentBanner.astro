@@ -5,7 +5,7 @@ import '../styles/contrast.css'
 import config from 'virtual:astro-consent/config'
 import { SERVICES, serviceText, type Category, type ServiceSlug } from '../services'
 import { policyUrlFor } from '../policy-url'
-import { TEXTS, resolveLang } from '../text'
+import { TEXTS, langAttribute, resolveLang } from '../text'
 
 interface Props {
   /** Banner language ("sv" or "en"); defaults to the page's locale, else Swedish. */
@@ -27,7 +27,7 @@ const servicesIn = (category: Category): ServiceSlug[] =>
   hidden
   role="region"
   aria-label={t.region}
-  lang={lang === 'sv' ? undefined : lang}
+  lang={langAttribute(Astro.props.lang, Astro.currentLocale)}
   class:list={[
     'card fixed inset-x-4 bottom-4 z-[99] mx-auto max-h-[calc(100dvh-2rem)] max-w-[42rem] overflow-y-auto border border-base-300 bg-base-100 text-base-content shadow-xl',
     // #131: on a phone the notice is a bar flush with the bottom edge, not a card covering a quarter of the first screen.
@@ -43,7 +43,7 @@ const servicesIn = (category: Category): ServiceSlug[] =>
     {
       mode === 'notice' ? (
         <>
-          <h2 class="card-title text-base">{t.notice.title}</h2>
+          <p data-consent-title class="text-base font-semibold">{t.notice.title}</p>
           <p class="text-base sm:text-sm">
             {t.notice.body}
             {policyUrl && (
@@ -62,7 +62,7 @@ const servicesIn = (category: Category): ServiceSlug[] =>
       ) : (
         <>
           <div data-consent-main class="flex flex-col gap-3">
-            <h2 class="card-title text-base">{t.consent.title}</h2>
+            <p data-consent-title class="text-base font-semibold">{t.consent.title}</p>
             <p class="text-base sm:text-sm">
               {t.consent.body}
               {policyUrl && (
@@ -87,7 +87,7 @@ const servicesIn = (category: Category): ServiceSlug[] =>
           </div>
 
           <form data-consent-settings hidden class="flex flex-col gap-3">
-            <h2 class="card-title text-base">{t.consent.settings}</h2>
+            <p data-consent-title class="text-base font-semibold">{t.consent.settings}</p>
             {config.categories.map((category) => (
               <div data-consent-category={category} class="flex flex-col gap-1">
                 {/* A plain flex row: DaisyUI 5's .label does not wrap and dims the text. */}

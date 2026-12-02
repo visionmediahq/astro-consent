@@ -87,8 +87,12 @@ also come in English. The four public components take `lang`: `<ConsentBanner la
 
 `lang` resolves in this order: the prop when given (`en` and `en-GB` both give English); else
 `Astro.currentLocale` when it is a supported language, so a site with Astro's i18n needs no
-wiring; else Swedish. An unsupported value such as `de` gives Swedish and never breaks a page. On
-English pages the banner container (and the `PrivacyLinks` root) carries `lang="en"`.
+wiring; else Swedish. An unsupported value such as `fr` gives Swedish and never breaks a page.
+The banner container, the `PrivacyLinks` root and each embed or widget placeholder carry the
+language of their text as `lang` whenever it can differ from the page's: `lang="en"` on English
+text, and `lang="sv"` on the Swedish fallback for an unsupported language, so a screen reader does
+not read Swedish with a French voice. Swedish text on a Swedish page, or with no language given,
+carries none. An embed's own box gets no `lang`: after consent it holds the provider's content.
 
 The English "Read more" and privacy link go to `policy_urls.en` in `privacy.json`, else to
 `policy_url`. A stored choice does not depend on language: a choice made on an English page holds
@@ -126,7 +130,8 @@ import ConsentEmbed from '@visionmediahq/astro-consent/components/ConsentEmbed.a
 | `src` | The embed URL, exactly as the provider gives it. Its host must be the service's (a `match` pattern in `src/services.ts`, e.g. `www.google.com/maps` or `maps.google.com`): otherwise the box shows "… kan inte visas." instead of the embed, loads nothing, and the build or server log says which page, service and host (#107). A URL from a CMS field that holds another site's address is caught here; the build-time scan cannot see it. |
 | `href` | Optional link to open the content at the provider. Defaults to a link built from `src`: "Embed a map" URLs (`/maps/embed?pb=…`) become a Maps search for the place name in `pb`, or its coordinates when it has no name; classic `output=embed` URLs are de-embedded; Maps Embed API URLs (`/maps/embed/v1/…`) are rebuilt from their parameters without the API key. |
 | `title` | Used for the iframe title and the "Visa …" button. |
-| `aspect` | CSS aspect-ratio; defaults to the service's own, else `16 / 9`. |
+| `aspect` | CSS aspect-ratio; defaults to the service's own, else `16 / 9`. Not applied by default when `class` sets a height (`h-*`, `min-h-*`, `max-h-*`, `size-*`): the class sizes the box. |
+| `class` | Optional classes on the box, merged with its own. To size it per breakpoint: `class="h-80 md:h-[420px]"`, no wrapper needed. The placeholder and, after consent, the iframe fill the box. |
 | `lang` | Optional language of the placeholder (`sv` or `en`); see Languages. |
 | `poster` | Optional image of the site's own behind the placeholder, instead of a grey box: an imported image (optimised through `astro:assets`) or a path to a file the site serves. See below. |
 | `id` | Optional element id. |
@@ -242,6 +247,11 @@ import ConsentWidget from '@visionmediahq/astro-consent/components/ConsentWidget
 A "Cookie-inställningar" button that reopens the banner, and an "Integritetspolicy" link when
 `policy_url` is set (on English pages `policy_urls.en` also gives one). Pass the text colour through `class`.
 Optional `lang` (see Languages).
+
+The links are centred. To align them, pass a `justify-*` class: `class="justify-start"`, or
+`class="justify-start md:justify-end"` for a split footer. The component then sets no alignment of
+its own, so no `!` is needed. With a breakpoint-only class (`md:justify-end`) they sit at the start
+below it.
 
 ## Script API
 

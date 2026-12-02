@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- The banner's titles ("Så mäter vi besök", "Vi använder cookies…", "Inställningar") are a bold
+  16px paragraph, not an `h2`: the banner adds no heading to the page's outline, and a site whose
+  theme gives headings a display font no longer draws the banner's title in it (#161). Markup only:
+  the `CONSENT_VERSION` hash is unchanged.
+- `PrivacyLinks`: a `justify-*` class from the host aligns the links (`class="justify-start
+  md:justify-end"`); the component then sets none itself, so `justify-start!` is no longer needed.
+  Without one they stay centred (#18).
+- `ConsentEmbed` takes `class`, merged onto the box: `class="h-80 md:h-[420px]"` sizes it per
+  breakpoint without a wrapper. A height class without `aspect` drops the default `16 / 9`, which
+  would set the width from the height; an `aspect` the site passes is kept (#16).
+- `lang` attributes: Swedish fallback text on a page in an unsupported language carries
+  `lang="sv"` (banner, privacy links, placeholders), and English placeholders carry `lang="en"`, so
+  screen readers use the right voice. An embed's own box gets none (#156, component part).
+
 ## 1.3.0
 
 - New: a `youtube` service (category `external`, vendor Google Ireland Ltd).

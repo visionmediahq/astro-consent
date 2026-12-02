@@ -3,7 +3,7 @@
 // The host passes the text colour through `class` (e.g. "text-neutral-content" on a dark footer).
 import config from 'virtual:astro-consent/config'
 import { policyUrlFor } from '../policy-url'
-import { TEXTS, resolveLang } from '../text'
+import { TEXTS, langAttribute, resolveLang } from '../text'
 
 interface Props {
   /** Language of the links ("sv" or "en"); defaults to the page's locale, else Swedish. */
@@ -13,13 +13,16 @@ interface Props {
 const lang = resolveLang(Astro.props.lang, Astro.currentLocale)
 const t = TEXTS[lang]
 const policyUrl = policyUrlFor(config, lang)
+// #18: a host that passes its own justify-* (any breakpoint) aligns the links; otherwise they are
+// centred. justify-items-* and justify-self-* are grid utilities and do not count.
+const hostAligns = /(?:^|\s)(?:[\w-]+:)*!?justify-(?!items-|self-)/.test(Astro.props.class ?? '')
 ---
 
 <nav
   data-privacy-links
   aria-label={t.region}
-  lang={lang === 'sv' ? undefined : lang}
-  class:list={['flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs', Astro.props.class]}
+  lang={langAttribute(Astro.props.lang, Astro.currentLocale)}
+  class:list={['flex flex-wrap items-center gap-x-4 gap-y-1 text-xs', !hostAligns && 'justify-center', Astro.props.class]}
 >
   <button type="button" class="link link-hover" data-consent-open>{t.links.settings}</button>
   {policyUrl && <a href={policyUrl} class="link link-hover">{t.links.policy}</a>}

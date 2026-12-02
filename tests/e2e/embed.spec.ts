@@ -296,3 +296,28 @@ test('the English placeholder says "Show Google Maps" and loads only that map', 
   expect(stubs.registry[0]).toContain('pb=demo-en')
   expect(await stored(page)).toBeNull()
 })
+
+// #16: a site sizes the box per breakpoint with `class`; loading the iframe does not change its size.
+test('a box sized by class keeps its height per breakpoint, before and after the map loads', async ({ page, context }) => {
+  await stub(context)
+  for (const [width, height] of [[390, 320], [1280, 420]] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/storlek')
+    const box = page.locator('#sized')
+    expect((await box.boundingBox())!.height, `${width}px before`).toBe(height)
+    await show(page, 'sized').click()
+    await expect(box.locator('iframe')).toBeAttached()
+    expect((await box.boundingBox())!.height, `${width}px after`).toBe(height)
+    const frame = (await box.locator('iframe').boundingBox())!
+    expect(frame.height, `${width}px iframe`).toBe(height)
+  }
+})
+
+// #156: the English placeholder says it is English.
+test('the English placeholder carries lang="en"; a Swedish one on a Swedish page carries none', async ({ page, context }) => {
+  await stub(context)
+  await page.goto('/en/map')
+  await expect(page.locator('#en-map [data-placeholder]')).toHaveAttribute('lang', 'en')
+  await page.goto('/karta')
+  expect(await page.locator('#with-href [data-placeholder]').getAttribute('lang')).toBeNull()
+})
