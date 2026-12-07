@@ -622,9 +622,10 @@ export interface LangRunOptions {
   release?: string
 }
 
-/** "English or German (/en, /de)": the languages the banner speaks besides Swedish. */
-const SITE_LANG_NAMES: Record<string, string> = { en: 'English', de: 'German' }
-const otherLanguages = (): string => `${SITE_LANGS.map((l) => SITE_LANG_NAMES[l] ?? l).join(' or ')} (${SITE_LANGS.map((l) => `/${l}`).join(', ')})`
+/** "English, German or Norwegian (/en, /de, /no)": the languages the banner speaks besides Swedish. */
+const SITE_LANG_NAMES: Record<string, string> = { en: 'English', de: 'German', nb: 'Norwegian' }
+const SITE_LANG_FOLDERS: Record<string, string> = { nb: '/no' }
+const otherLanguages = (): string => `${SITE_LANGS.map((l) => SITE_LANG_NAMES[l] ?? l).join(', ').replace(/, ([^,]*)$/, ' or $1')} (${SITE_LANGS.map((l) => SITE_LANG_FOLDERS[l] ?? `/${l}`).join(', ')})`
 
 /**
  * lang <site dir> (#156): the banner, placeholders and links of a site whose banner is live, in its

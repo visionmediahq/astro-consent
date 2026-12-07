@@ -19,7 +19,7 @@ import { currentFlow, FLOWS, fontsCssAt, openPrsFrom, statePath, unmergedBranch 
 import { type Exec, exec as realExec, tail } from './lib/exec'
 import { languagesOfReport, normaliseReport } from './lib/report'
 import { diskSite } from './lib/site-files'
-import { siteLangsOf } from './detect/structure'
+import { siteLangOf, siteLangsOf } from './detect/structure'
 import { LANG_BRANCH, siteTextEmbeds } from './wire/lang'
 import { SENTRY_FILE, SENTRY_SRC, SENTRY_VERSION, type SentryCdn } from './lib/sentry'
 import { toolNote } from './lib/tool-version'
@@ -71,6 +71,8 @@ export interface BodyInput {
    */
   language?: {
     langs: SiteLang[]
+    /** The route code each language lives under when it is not the language's own code (`nb` under `/no/`). */
+    folders?: Partial<Record<SiteLang, string>>
     policyUrls: [SiteLang, string][]
     siteTexts: { file: string; line: number; title: string }[]
     install: { from: string; to: string } | null
@@ -79,14 +81,14 @@ export interface BodyInput {
 }
 
 /** The languages' names in Swedish, for the site-language body. */
-const LANG_NAMES: Record<SiteLang, string> = { en: 'engelska', de: 'tyska' }
+const LANG_NAMES: Record<SiteLang, string> = { en: 'engelska', de: 'tyska', nb: 'norska' }
 
 /** One test step per language, then the Swedish page as before. */
-function langSteps(langs: SiteLang[], domain: string): string {
+function langSteps(langs: SiteLang[], domain: string, folders: Partial<Record<SiteLang, string>> = {}): string {
   const steps = [
     ...langs.map(
       (l, i) =>
-        `${i === 0 ? 'Öppna' : 'Stäng de privata fönstren och öppna'} https://${domain}/${l}/ i ett ${i === 0 ? '' : 'nytt '}privat fönster: bannern är på ${LANG_NAMES[l]}, och länken "${TEXTS[l].links.settings}" i sidfoten också. Gör ett val.`,
+        `${i === 0 ? 'Öppna' : 'Stäng de privata fönstren och öppna'} https://${domain}/${folders[l] ?? l}/ i ett ${i === 0 ? '' : 'nytt '}privat fönster: bannern är på ${LANG_NAMES[l]}, och länken "${TEXTS[l].links.settings}" i sidfoten också. Gör ett val.`,
     ),
     `Öppna https://${domain}/ i samma fönster: bannern visas inte igen, och "${sv.links.settings}" i sidfoten öppnar den på svenska.`,
   ]
@@ -167,11 +169,11 @@ export function renderBody(template: string, input: BodyInput): string {
     fromVersion: input.update?.from ?? input.language?.install?.from ?? '',
     toVersion: input.update?.to ?? input.language?.install?.to ?? '',
     langNames: list((input.language?.langs ?? []).map((l) => LANG_NAMES[l])),
-    langFolders: list((input.language?.langs ?? []).map((l) => `\`/${l}/\``)),
+    langFolders: list((input.language?.langs ?? []).map((l) => `\`/${input.language?.folders?.[l] ?? l}/\``)),
     policyUrls: list((input.language?.policyUrls ?? []).map(([l, u]) => `${LANG_NAMES[l]} ${u}`)),
     noPolicy: list((input.language?.langs ?? []).filter((l) => !input.language!.policyUrls.some(([p]) => p === l)).map((l) => LANG_NAMES[l])),
     siteTexts: (input.language?.siteTexts ?? []).map((t) => `- \`${t.file}:${t.line}\`: "${t.title}"`).join('\n'),
-    langSteps: langSteps(input.language?.langs ?? [], domain),
+    langSteps: langSteps(input.language?.langs ?? [], domain, input.language?.folders),
     changelog: (input.update?.changelog ?? []).map((e) => `#### ${e.version}\n\n${e.text}`).join('\n\n'),
   }
   // Repeated until stable: a block may sit inside another ({{#policy}} inside {{#notice}}, #113).
@@ -338,8 +340,15 @@ export async function openPr(dir: string, opts: PrOptions): Promise<PrResult> {
       install = { from: s.from, to: s.to }
       reasks = s.reasks
     }
+    const codes = languagesOfReport(report).codes
+    const folders: Partial<Record<SiteLang, string>> = {}
+    for (const l of langs) {
+      const code = codes.find((c) => siteLangOf(c) === l)
+      if (code !== undefined) folders[l] = code
+    }
     language = {
       langs,
+      folders,
       policyUrls: langs.flatMap((l): [SiteLang, string][] => (typeof urls[l] === 'string' ? [[l, urls[l]]] : [])),
       siteTexts: siteTextEmbeds(diskSite(root)),
       install,

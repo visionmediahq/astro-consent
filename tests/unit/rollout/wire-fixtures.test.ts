@@ -672,7 +672,7 @@ describe('run.ts lang (#156)', { timeout: 30_000 }, () => {
     const { code, output } = await runLang(dir, { dryRun: true, release: '1.1.4' })
     expect(code).toBe(3)
     expect(output).toContain('lang: refused, nothing would be written')
-    expect(output).toContain('no pages in English or German (/en, /de): the banner stays Swedish everywhere, nothing to wire')
+    expect(output).toContain('no pages in English, German or Norwegian (/en, /de, /no): the banner stays Swedish everywhere, nothing to wire')
   })
 
   test('--dry-run on a site with English: the planned diff and the install, nothing written', async () => {
