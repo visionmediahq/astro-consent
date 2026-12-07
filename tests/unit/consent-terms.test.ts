@@ -23,6 +23,9 @@ const registryEn: TermsRegistry = JSON.parse(
 const registryDe: TermsRegistry = JSON.parse(
   readFileSync(new URL('./consent-terms.de.json', import.meta.url), 'utf8'),
 )
+const registryNb: TermsRegistry = JSON.parse(
+  readFileSync(new URL('./consent-terms.nb.json', import.meta.url), 'utf8'),
+)
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
@@ -63,6 +66,13 @@ const deService: Projection = (s) => ({
   name_de: s.name_de ?? s.name_en ?? null,
 })
 
+const nbService: Projection = (s) => ({
+  category: s.category,
+  vendor: s.vendor,
+  description_nb: s.description_nb,
+  name_nb: s.name_nb ?? s.name_en ?? null,
+})
+
 function terms(texts: Json, services: Record<string, Json>, project: Projection): TermsEntry {
   return {
     texts: textsHash(texts),
@@ -73,10 +83,11 @@ function terms(texts: Json, services: Record<string, Json>, project: Projection)
 const termsSv = (texts: Json, services: Record<string, Json>) => terms(texts, services, svService)
 const termsEn = (texts: Json, services: Record<string, Json>) => terms(texts, services, enService)
 const termsDe = (texts: Json, services: Record<string, Json>) => terms(texts, services, deService)
+const termsNb = (texts: Json, services: Record<string, Json>) => terms(texts, services, nbService)
 
 const BUMP_ADVICE =
   'Raise CONSENT_VERSION in src/config.ts and add a new entry to consent-terms.json, ' +
-  'consent-terms.en.json and consent-terms.de.json; never edit an existing one.'
+  'consent-terms.en.json, consent-terms.de.json and consent-terms.nb.json; never edit an existing one.'
 
 /** What is wrong with `entry` (the registry entry for the current CONSENT_VERSION) given the terms as
  *  they are now. A slug that is not in the entry is a new service: it is added to the entry, no bump.
@@ -106,11 +117,13 @@ const version = String(CONSENT_VERSION)
 const currentSv = termsSv(sv, SERVICES)
 const currentEn = termsEn(TEXTS.en, SERVICES)
 const currentDe = termsDe(TEXTS.de, SERVICES)
+const currentNb = termsNb(TEXTS.nb, SERVICES)
 
 const cases = [
   { file: 'consent-terms.json', registry, terms: currentSv },
   { file: 'consent-terms.en.json', registry: registryEn, terms: currentEn },
   { file: 'consent-terms.de.json', registry: registryDe, terms: currentDe },
+  { file: 'consent-terms.nb.json', registry: registryNb, terms: currentNb },
 ]
 
 describe.each(cases)('$file is tied to CONSENT_VERSION', ({ file, registry, terms }) => {

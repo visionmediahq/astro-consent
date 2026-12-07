@@ -95,6 +95,14 @@ test('resolveLang: the prop wins, normalised; unsupported is Swedish', () => {
   expect(resolveLang('de')).toBe('de')
   expect(resolveLang('de-AT')).toBe('de')
   expect(resolveLang(undefined, 'de')).toBe('de')
+  // Norwegian is "nb": "no", "nn" and region variants all read Bokmål.
+  for (const code of ['nb', 'NB', 'nb-NO', 'nb_NO', 'no', 'no-NO', 'nn', 'nn-NO']) expect(resolveLang(code), code).toBe('nb')
+  expect(resolveLang(undefined, 'nb')).toBe('nb')
+  expect(resolveLang(undefined, 'no')).toBe('nb')
+  expect(resolveLang('', 'nn-NO')).toBe('nb')
+  expect(resolveLang('sv', 'nb')).toBe('sv')
+  expect(resolveLang('da')).toBe('sv')
+  expect(resolveLang('nob')).toBe('sv')
   expect(resolveLang('', 'en')).toBe('en')
   expect(resolveLang(undefined, 'en')).toBe('en')
   expect(resolveLang(undefined, 'sv')).toBe('sv')
@@ -140,4 +148,25 @@ test('langAttribute: the text language unless it is Swedish on a Swedish or unkn
   expect(langAttribute(undefined, 'fr-CA')).toBe('sv')
   expect(langAttribute('sv', 'fr')).toBeUndefined()
   expect(langAttribute(undefined, 'de')).toBe('de')
+  // Norwegian text is always marked "nb": on an nb page it matches, on a no or nn page it names the
+  // text's own language, and on a Swedish page it is a switch.
+  expect(langAttribute('nb', undefined)).toBe('nb')
+  expect(langAttribute(undefined, 'nb-NO')).toBe('nb')
+  expect(langAttribute(undefined, 'no')).toBe('nb')
+  expect(langAttribute(undefined, 'nn')).toBe('nb')
+  expect(langAttribute('no', 'sv')).toBe('nb')
+})
+
+test('the Norwegian text is Norwegian: it does not repeat the Swedish wording', () => {
+  // Words that are the same in both languages.
+  const SAME = new Set(['OK', 'Alltid på'])
+  for (const key of keysOf(TEXTS.sv)) {
+    const nb = String(valueAt(TEXTS.nb, key))
+    if (SAME.has(nb)) continue
+    expect(nb, key).not.toBe(String(valueAt(TEXTS.sv, key)))
+  }
+  // Norwegian spelling, not Swedish: "informasjonskapsler" / "personvern", never "integritet" or "inställningar".
+  const all = allStrings(TEXTS.nb).join(' ').toLowerCase()
+  for (const swedish of ['inställning', 'integritet', 'neka', 'acceptera', 'webbplats', 'läs ', 'sparas', 'tillbaka'])
+    expect(all, swedish).not.toContain(swedish)
 })

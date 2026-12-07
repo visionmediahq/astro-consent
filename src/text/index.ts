@@ -1,5 +1,6 @@
 import de from './de.json'
 import en from './en.json'
+import nb from './nb.json'
 import sv from './sv.json'
 
 import { LANGS, type Lang } from './lang'
@@ -7,17 +8,22 @@ import { LANGS, type Lang } from './lang'
 export { LANGS, type Lang }
 export type Text = typeof sv
 
-export const TEXTS: Record<Lang, Text> = { sv, en, de }
+export const TEXTS: Record<Lang, Text> = { sv, en, de, nb }
+
+/** Language codes that share another language's text: Norwegian "no" and Nynorsk "nn" read Bokmål. */
+const ALIASES: Record<string, Lang> = { no: 'nb', nn: 'nb' }
 
 /**
  * The language of the banner, placeholders and links: the `lang` prop when it
  * is given (non-empty), else the page's locale. The region subtag is dropped
- * ("en-GB" is "en"). Anything unsupported is Swedish.
+ * ("en-GB" is "en"). Norwegian is `nb` (Bokmål): "nb", "no" and "nn" (and "nb-NO", "no-NO"…)
+ * all give it. Anything unsupported is Swedish.
  */
 export function resolveLang(prop?: string | null, currentLocale?: string | null): Lang {
   const raw = prop || currentLocale || ''
   const base = raw.toLowerCase().split(/[-_]/)[0]
-  return (LANGS as readonly string[]).includes(base) ? (base as Lang) : 'sv'
+  const lang = ALIASES[base] ?? base
+  return (LANGS as readonly string[]).includes(lang) ? (lang as Lang) : 'sv'
 }
 
 /**

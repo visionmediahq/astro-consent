@@ -20,7 +20,8 @@
       ],
       "description_sv": "Kartor från Google.",
       "description_en": "Maps from Google.",
-      "description_de": "Karten von Google."
+      "description_de": "Karten von Google.",
+      "description_nb": "Kart fra Google."
     },
     "google-calendar": {
       "name": "Google Kalender",
@@ -33,7 +34,8 @@
       ],
       "description_sv": "Kalendrar från Google.",
       "description_en": "Calendars from Google.",
-      "description_de": "Kalender von Google."
+      "description_de": "Kalender von Google.",
+      "description_nb": "Kalendere fra Google."
     },
     "google-analytics": {
       "name": "Google Analytics",
@@ -46,7 +48,8 @@
       ],
       "description_sv": "Besöksstatistik från Google.",
       "description_en": "Visitor statistics from Google.",
-      "description_de": "Besucherstatistiken von Google."
+      "description_de": "Besucherstatistiken von Google.",
+      "description_nb": "Besøksstatistikk fra Google."
     },
     "google-ads": {
       "name": "Google Ads",
@@ -59,7 +62,8 @@
       ],
       "description_sv": "Annonsmätning från Google.",
       "description_en": "Ad measurement from Google.",
-      "description_de": "Werbeerfolgsmessung von Google."
+      "description_de": "Werbeerfolgsmessung von Google.",
+      "description_nb": "Annonsemåling fra Google."
     },
     "meta-pixel": {
       "name": "Meta-pixel",
@@ -73,7 +77,8 @@
       ],
       "description_sv": "Annonsmätning från Meta (Facebook, Instagram).",
       "description_en": "Ad measurement from Meta (Facebook, Instagram).",
-      "description_de": "Werbeerfolgsmessung von Meta (Facebook, Instagram)."
+      "description_de": "Werbeerfolgsmessung von Meta (Facebook, Instagram).",
+      "description_nb": "Annonsemåling fra Meta (Facebook, Instagram)."
     },
     "elfsight": {
       "name": "Elfsight",
@@ -85,7 +90,8 @@
       ],
       "description_sv": "Flöden från sociala medier, till exempel Instagram, via Elfsight.",
       "description_en": "Social media feeds, for example Instagram, via Elfsight.",
-      "description_de": "Social-Media-Feeds, zum Beispiel von Instagram, über Elfsight."
+      "description_de": "Social-Media-Feeds, zum Beispiel von Instagram, über Elfsight.",
+      "description_nb": "Feeder fra sosiale medier, for eksempel Instagram, via Elfsight."
     },
     "youtube": {
       "name": "YouTube",
@@ -100,7 +106,8 @@
       ],
       "description_sv": "Videor från YouTube.",
       "description_en": "Videos from YouTube.",
-      "description_de": "Videos von YouTube."
+      "description_de": "Videos von YouTube.",
+      "description_nb": "Videoer fra YouTube."
     }
   }
 }

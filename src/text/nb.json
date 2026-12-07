@@ -1,0 +1,50 @@
+{
+  "region": "Innstillinger for informasjonskapsler",
+  "notice": {
+    "title": "Slik måler vi besøk",
+    "body": "Vi måler besøk anonymt med Umami, uten informasjonskapsler og uten personopplysninger. Valget ditt lagres i nettleseren.",
+    "ok": "OK",
+    "more": "Les mer i personvernerklæringen"
+  },
+  "consent": {
+    "title": "Ditt valg om informasjonskapsler og eksternt innhold",
+    "body": "Vi måler besøk anonymt uten informasjonskapsler. Nettstedet inneholder også tjenester fra andre selskaper som først lastes når du godtar dem. Du kan endre valget ditt når som helst via «Innstillinger for informasjonskapsler» nederst på siden.",
+    "acceptAll": "Godta alle",
+    "decline": "Avvis",
+    "settings": "Innstillinger",
+    "save": "Lagre valg",
+    "back": "Tilbake",
+    "more": "Les mer",
+    "alwaysOn": "Alltid på",
+    "serviceRow": "{name} — vises alltid"
+  },
+  "categories": {
+    "necessary": {
+      "label": "Nødvendige",
+      "description": "Kreves for at nettstedet skal fungere, for eksempel kontaktskjemaet og at valget ditt her huskes."
+    },
+    "external": {
+      "label": "Eksternt innhold",
+      "description": "Kart og annet innhold som hentes fra andre selskaper. De får IP-adressen din og kan sette informasjonskapsler når innholdet vises."
+    },
+    "statistics": {
+      "label": "Statistikk",
+      "description": "Statistikkverktøy fra andre selskaper som setter informasjonskapsler for å følge med på hvordan nettstedet brukes."
+    },
+    "marketing": {
+      "label": "Markedsføring",
+      "description": "Annonse- og markedsføringsverktøy som setter informasjonskapsler for å følge deg på tvers av nettsteder."
+    }
+  },
+  "embed": {
+    "show": "Vis {name}",
+    "remember": "Vis alltid innhold fra {name}",
+    "info": "{title} hentes fra {name}. Når du viser det, sendes IP-adressen din dit, og informasjonskapsler kan bli satt.",
+    "open": "Åpne i {name}",
+    "unavailable": "{title} kan ikke vises."
+  },
+  "links": {
+    "settings": "Innstillinger for informasjonskapsler",
+    "policy": "Personvernerklæring"
+  }
+}
