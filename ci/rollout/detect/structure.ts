@@ -71,9 +71,14 @@ const LANGUAGE_ROUTE = new RegExp(`^/(${FOREIGN_CODES})(?:/|$)`, 'i')
 /** The languages besides Swedish the package has text for: the ones wire and verify handle. */
 export const SITE_LANGS = LANGS.filter((l): l is SiteLang => l !== 'sv')
 export const isSiteLang = (code: string): code is SiteLang => (SITE_LANGS as readonly string[]).includes(code)
-/** The package language a route code is in: `en` and `en-gb` are `en`; null for one it has no text for (review of #192). */
+/** Route codes that read another language's text: `no` and `nn` are Norwegian Bokmål (`nb`), as in src/text. */
+const CODE_ALIASES: Record<string, string> = { no: 'nb', nn: 'nb' }
+/** The route codes of a package language: `nb` pages live under `/nb/`, `/no/` or `/nn/`. */
+const routeCodesOf = (lang: string): string => (lang === 'nb' ? 'nb|no|nn' : lang.toLowerCase())
+/** The package language a route code is in: `en` and `en-gb` are `en`, `no` is `nb`; null for one it has no text for (review of #192). */
 export const siteLangOf = (code: string): SiteLang | null => {
-  const base = code.toLowerCase().split('-')[0]!
+  const lower = code.toLowerCase().split('-')[0]!
+  const base = CODE_ALIASES[lower] ?? lower
   return isSiteLang(base) ? base : null
 }
 /** The package languages among `codes`, each once, in order. */
@@ -370,8 +375,8 @@ function bestPolicy(routes: string[], words: RegExp): string | null {
   )
 }
 
-/** The policy words on another language's pages: the Swedish and English ones, and German `datenschutz…`. */
-const LANG_POLICY = /^(?:integritet|privacy|cookie|personuppgift|gdpr|dataskydd|datenschutz)/i
+/** The policy words on another language's pages: the Swedish and English ones, German `datenschutz…` and Norwegian `personvern…`. */
+const LANG_POLICY = /^(?:integritet|privacy|cookie|personuppgift|gdpr|dataskydd|datenschutz|personvern)/i
 
 /**
  * The privacy page of language `lang` (#156): `bestPolicy` over the routes under `/<lang>/` only,
@@ -379,7 +384,7 @@ const LANG_POLICY = /^(?:integritet|privacy|cookie|personuppgift|gdpr|dataskydd|
  */
 export function languagePolicyOf(routes: string[], lang: string): string | null {
   // Its own folder or a region folder of it (`/en/`, `/en-gb/`).
-  const prefix = new RegExp(`^/${lang.toLowerCase()}(?:-[a-z]{2})?/`, 'i')
+  const prefix = new RegExp(`^/(?:${routeCodesOf(lang)})(?:-[a-z]{2})?/`, 'i')
   return bestPolicy(
     routes.filter((r) => prefix.test(r)),
     LANG_POLICY,

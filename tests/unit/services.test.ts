@@ -171,3 +171,13 @@ test('serviceText in German: description_de, and name_de, else name_en, else nam
   expect(serviceText('meta-pixel', 'de').name).toBe('Meta-Pixel')
   expect(serviceText('google-maps', 'de').name).toBe('Google Maps')
 })
+
+test('serviceText in Norwegian: description_nb, and name_nb, else name_en, else name', () => {
+  for (const slug of SERVICE_SLUGS) {
+    expect(SERVICES[slug].description_nb.trim(), slug).not.toBe('')
+    expect(serviceText(slug, 'nb').description).toBe(SERVICES[slug].description_nb)
+  }
+  expect(serviceText('google-calendar', 'nb').name).toBe('Google Calendar')
+  expect(serviceText('meta-pixel', 'nb').name).toBe('Meta Pixel')
+  expect(serviceText('google-maps', 'nb').name).toBe('Google Maps')
+})

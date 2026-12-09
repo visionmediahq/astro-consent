@@ -12,6 +12,7 @@ import { checkConsentPaths } from '../../../ci/rollout/checks/consent-paths'
 import { checkContrast } from '../../../ci/rollout/checks/contrast'
 import { checkLanguage, swedishFragments } from '../../../ci/rollout/checks/language'
 import { TEXTS } from '../../../src/text/index'
+import type { SiteLang } from '../../../ci/rollout/types'
 import { listPages } from '../../../ci/rollout/checks/pages'
 import { checkRequests, formatRequests } from '../../../ci/rollout/checks/requests'
 import { shots } from '../../../ci/rollout/checks/shots'
@@ -99,7 +100,7 @@ try {
 
   // #156: the demo's English pages pass; the Swedish start page read as an English one is the negative control.
   console.log('checkLanguage:')
-  const fragments = (lang: 'en' | 'de') => swedishFragments(TEXTS.sv, TEXTS[lang])
+  const fragments = (lang: SiteLang) => swedishFragments(TEXTS.sv, TEXTS[lang])
   const english = await checkLanguage(browser, BASE, [{ path: '/en/', lang: 'en' }, { path: '/en/map', lang: 'en' }], fragments)
   for (const r of english) console.log(`  ${r.path} (${r.lang}): ${r.found.length ? `SWEDISH ${r.found.join(', ')}` : 'ok'} ${JSON.stringify(r.read)}`)
   fail(english.every((r) => r.found.length === 0 && r.read.banner && r.read.links), 'the English pages show no Swedish')

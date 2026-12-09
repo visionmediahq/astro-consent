@@ -475,6 +475,12 @@ describe('languagesOf and languagePolicyOf (#156)', () => {
     expect(siteLangOf('en-gb')).toBe('en')
     expect(siteLangOf('DE-AT')).toBe('de')
     expect(siteLangOf('fr')).toBeNull()
+    // Norwegian: nb, no and nn folders are all the package's nb.
+    for (const code of ['nb', 'no', 'nn', 'no-NO', 'NB']) expect(siteLangOf(code), code).toBe('nb')
+    expect(siteLangsOf(['no', 'nb', 'en'])).toEqual(['nb', 'en'])
+    expect(languagePolicyOf(['/no/personvern', '/gdpr'], 'nb')).toBe('/no/personvern')
+    expect(languagePolicyOf(['/nb/personvernerklaering'], 'nb')).toBe('/nb/personvernerklaering')
+    expect(languagePolicyOf(['/en/privacy'], 'nb')).toBeNull()
     expect(siteLangOf('sv-se')).toBeNull()
     expect(siteLangsOf(['de-at', 'en', 'en-gb', 'fr'])).toEqual(['de', 'en'])
   })

@@ -12,6 +12,8 @@ export interface Service {
   name_en?: string
   /** German name, only where it differs from the English one (or `name`). */
   name_de?: string
+  /** Norwegian (Bokmål) name, only where it differs from the English one (or `name`). */
+  name_nb?: string
   vendor: string
   category: Exclude<Category, 'necessary'>
   /** Lower-case substrings of a request URL (host, or host + path) that identify the service. */
@@ -19,6 +21,7 @@ export interface Service {
   description_sv: string
   description_en: string
   description_de: string
+  description_nb: string
 }
 
 export const SERVICES: Record<ServiceSlug, Service> = {
@@ -30,6 +33,7 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     description_sv: 'Kartor från Google.',
     description_en: 'Maps from Google.',
     description_de: 'Karten von Google.',
+    description_nb: 'Kart fra Google.',
   },
   'google-calendar': {
     // Registry name is Swedish (shown in the banner and placeholder); the slug stays English.
@@ -42,6 +46,7 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     description_sv: 'Kalendrar från Google.',
     description_en: 'Calendars from Google.',
     description_de: 'Kalender von Google.',
+    description_nb: 'Kalendere fra Google.',
   },
   'google-analytics': {
     name: 'Google Analytics',
@@ -51,6 +56,7 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     description_sv: 'Besöksstatistik från Google.',
     description_en: 'Visitor statistics from Google.',
     description_de: 'Besucherstatistiken von Google.',
+    description_nb: 'Besøksstatistikk fra Google.',
   },
   'google-ads': {
     name: 'Google Ads',
@@ -60,6 +66,7 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     description_sv: 'Annonsmätning från Google.',
     description_en: 'Ad measurement from Google.',
     description_de: 'Werbeerfolgsmessung von Google.',
+    description_nb: 'Annonsemåling fra Google.',
   },
   'meta-pixel': {
     name: 'Meta-pixel',
@@ -71,6 +78,7 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     description_sv: 'Annonsmätning från Meta (Facebook, Instagram).',
     description_en: 'Ad measurement from Meta (Facebook, Instagram).',
     description_de: 'Werbeerfolgsmessung von Meta (Facebook, Instagram).',
+    description_nb: 'Annonsemåling fra Meta (Facebook, Instagram).',
   },
   elfsight: {
     name: 'Elfsight',
@@ -80,6 +88,7 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     description_sv: 'Flöden från sociala medier, till exempel Instagram, via Elfsight.',
     description_en: 'Social media feeds, for example Instagram, via Elfsight.',
     description_de: 'Social-Media-Feeds, zum Beispiel von Instagram, über Elfsight.',
+    description_nb: 'Feeder fra sosiale medier, for eksempel Instagram, via Elfsight.',
   },
   youtube: {
     name: 'YouTube',
@@ -90,6 +99,7 @@ export const SERVICES: Record<ServiceSlug, Service> = {
     description_sv: 'Videor från YouTube.',
     description_en: 'Videos from YouTube.',
     description_de: 'Videos von YouTube.',
+    description_nb: 'Videoer fra YouTube.',
   },
 }
 
@@ -98,6 +108,7 @@ export const SERVICE_SLUGS = Object.keys(SERVICES) as ServiceSlug[]
 export function serviceText(slug: ServiceSlug, lang: Lang): { name: string; description: string } {
   const service = SERVICES[slug]
   if (lang === 'en') return { name: service.name_en ?? service.name, description: service.description_en }
+  if (lang === 'nb') return { name: service.name_nb ?? service.name_en ?? service.name, description: service.description_nb }
   if (lang === 'de') return { name: service.name_de ?? service.name_en ?? service.name, description: service.description_de }
   return { name: service.name, description: service.description_sv }
 }

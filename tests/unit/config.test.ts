@@ -133,6 +133,16 @@ describe('policy_urls', () => {
     expect(fieldOf({ services: [], policy_urls: { de: 'https:/x' } })).toBe('policy_urls')
   })
 
+  test('policy_urls.nb parses; policyUrlFor picks it for Norwegian and falls back to policy_url', () => {
+    const nb = 'https://kund.example/no/personvern'
+    expect(parsePrivacyConfig({ services: [], policy_urls: { en, nb } }).policy_urls).toEqual({ en, nb })
+    expect(policyUrlFor({ policyUrl: null, policyUrls: { en, nb } }, 'nb')).toBe(nb)
+    expect(policyUrlFor({ policyUrl: 'https://kund.se/p', policyUrls: { en } }, 'nb')).toBe('https://kund.se/p')
+    expect(fieldOf({ services: [], policy_urls: { nb: 'https:/x' } })).toBe('policy_urls')
+    // "no" is not a key of its own: the package language is nb.
+    expect(fieldOf({ services: [], policy_urls: { no: nb } })).toBe('policy_urls')
+  })
+
   test('policyUrlFor picks the English URL, falls back to policy_url, and is null for sv without one', () => {
     expect(policyUrlFor({ policyUrl: null, policyUrls: { en } }, 'en')).toBe(en)
     expect(policyUrlFor({ policyUrl: 'https://kund.se/p', policyUrls: {} }, 'en')).toBe('https://kund.se/p')

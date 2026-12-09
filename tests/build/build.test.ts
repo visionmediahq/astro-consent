@@ -710,6 +710,47 @@ describe('banner and footer markup', () => {
       for (const fragment of swedishNotGerman) expect(html, fragment).not.toContain(fragment)
     })
 
+    // A Norwegian page ("no" and "nn" read Bokmål too): Norwegian everywhere, its own policy URL.
+    test('a Norwegian page: Norwegian banner, links and placeholder, lang="nb", policy_urls.nb, no Swedish text', TIMEOUT, () => {
+      const NB_POLICY = 'https://demo.test/no/personvern'
+      const build = buildDemo('consent', (dir) => {
+        const privacy = JSON.parse(readFileSync(join(dir, 'src/data/privacy.json'), 'utf8')) as { policy_urls?: Record<string, string> }
+        writePrivacy(dir, { ...privacy, policy_urls: { ...privacy.policy_urls, nb: NB_POLICY } })
+        writeFileSync(
+          join(dir, 'src/pages/no.astro'),
+          [
+            '---',
+            EMBED_IMPORT,
+            "import Base from '../layouts/Base.astro'",
+            'export const prerender = true',
+            '---',
+            '<Base title="no" lang="nb">',
+            '<ConsentEmbed id="no-map" lang="no" service="google-maps" src="https://www.google.com/maps/embed?pb=no" title="Veibeskrivelse" />',
+            '</Base>',
+          ].join('\n'),
+        )
+      })
+      expect(build.code).toBe(0)
+      const page = build.html('no/index.html')
+      const banner = page.querySelector('[data-consent-banner]')!
+      expect(banner.getAttribute('lang')).toBe('nb')
+      expect(banner.querySelector('[data-consent-action="all"]')!.text.trim()).toBe(TEXTS.nb.consent.acceptAll)
+      expect(banner.querySelector('[data-consent-action="none"]')!.text.trim()).toBe(TEXTS.nb.consent.decline)
+      expect(banner.querySelector(`a[href="${NB_POLICY}"]`)!.text.trim()).toBe(TEXTS.nb.consent.more)
+      expect(banner.querySelector('[data-consent-service="google-calendar"]')!.text).toContain('Google Calendar')
+      const links = page.querySelector('[data-privacy-links]')!
+      expect(links.getAttribute('lang')).toBe('nb')
+      expect(links.querySelector(`a[href="${NB_POLICY}"]`)!.text.trim()).toBe(TEXTS.nb.links.policy)
+      const placeholder = page.querySelector('#no-map [data-placeholder]')!
+      expect(placeholder.getAttribute('lang')).toBe('nb')
+      expect(placeholder.querySelector('[data-load]')!.text.trim()).toBe('Vis Google Maps')
+      expect(placeholder.text).toContain('Veibeskrivelse hentes fra Google Maps')
+      const norwegianFragments = values(TEXTS.nb).flatMap(fragments)
+      const swedishNotNorwegian = values(TEXTS.sv).flatMap(fragments).filter((f) => !norwegianFragments.some((nb) => nb.includes(f)))
+      const html = markup(page)
+      for (const fragment of swedishNotNorwegian) expect(html, fragment).not.toContain(fragment)
+    })
+
     test('/ keeps Swedish text and no lang attribute on the banner or the links', () => {
       for (const build of [consentBuild, noticeBuild]) {
         const page = build.html('index.html')

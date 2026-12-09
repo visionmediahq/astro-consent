@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.0
+
+- New: Norwegian (Bokmål). The banner, the settings, the embed and widget placeholders and the
+  privacy links speak Norwegian on pages with `lang="nb"`, `no` or `nn` (or `Astro.currentLocale` of
+  one of them; region variants such as `nb-NO` too), instead of the Swedish fallback
+  (`src/text/nb.json`), with Norwegian descriptions for the services. The package language is `nb`:
+  `no` and `nn` are aliases for it, and the text carries `lang="nb"`. `privacy.json` accepts
+  `policy_urls.nb`. The wording is pinned in `tests/unit/consent-terms.nb.json`.
+  `CONSENT_VERSION` is unchanged: no visitor is asked again. The Norwegian text was written without
+  a native speaker's review.
+- Rollout tool (this repo only): `/no`, `/nb` and `/nn` folders count as Norwegian pages for `wire`,
+  `lang` and verify step 10, and `personvern…` pages are found as the Norwegian privacy policy.
+
 ## 1.4.0
 
 - New: German. The banner, the settings, the embed and widget placeholders and the privacy links
